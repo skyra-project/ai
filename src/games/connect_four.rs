@@ -428,7 +428,7 @@ impl ConnectFour {
 		}
 
 		if remaining == 0 {
-			return self.score_position(Player::Human);
+			return self.score_position(Player::Machine);
 		}
 
 		// Possible values for min_v are:
@@ -1362,6 +1362,45 @@ mod tests {
 
 		gen_test! {
 			test_human_wins: [create_cells!(0, 1, 2, 3), OUTCOME_HUMAN_WINS, 0, 42, 0, 0],
+		}
+	}
+
+	fn create_board(human: &[usize], machine: &[usize]) -> AiCells {
+		let mut cells = create_cells!();
+		for &i in human {
+			cells[i] = Player::Human;
+		}
+		for &i in machine {
+			cells[i] = Player::Machine;
+		}
+		cells
+	}
+
+	mod leaf {
+		use super::{super::*, create_board};
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ _ (14..21)
+		// _ _ _ _ _ _ _ (21..28)
+		// _ _ _ _ _ _ _ (28..35)
+		// _ M M M _ _ H (35..42)
+		#[test]
+		fn test_min_scores_for_machine() {
+			let mut board = ConnectFour::new(create_board(&[41], &[36, 37, 38]));
+			assert!(board.min(38, 0, i32::MIN, i32::MAX) > 0);
+		}
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ _ (14..21)
+		// _ _ _ _ _ _ _ (21..28)
+		// _ _ _ _ _ _ _ (28..35)
+		// _ H H H _ _ M (35..42)
+		#[test]
+		fn test_max_scores_for_machine() {
+			let mut board = ConnectFour::new(create_board(&[36, 37, 38], &[41]));
+			assert!(board.max(38, 0, i32::MIN, i32::MAX) < 0);
 		}
 	}
 
