@@ -280,7 +280,7 @@ impl TicTacToe {
 	#[napi(js_name = "add")]
 	pub fn js_add(&mut self, cell: i32, player: Player) -> Result<bool> {
 		let c = isize_to_usize!(cell, BOARD_CELLS)?;
-		napi_assert!(self.cells[c] != Player::Unset);
+		napi_assert!(self.cells[c] == Player::Unset);
 
 		self.add(c, player);
 		self.empty -= 1;
@@ -420,7 +420,23 @@ mod tests {
 
 	mod available {}
 
-	mod add {}
+	mod js_add {
+		use super::super::*;
+
+		#[test]
+		fn test_empty_cell() {
+			let mut board = TicTacToe::new(create_cells!());
+			assert!(!board.js_add(0, Player::Human).unwrap());
+			assert_eq!(board.cells[0], Player::Human);
+			assert_eq!(board.empty, 8);
+		}
+
+		#[test]
+		fn test_taken_cell() {
+			let mut board = TicTacToe::new(create_cells!(0));
+			assert!(board.js_add(0, Player::Human).is_err());
+		}
+	}
 
 	mod remove {}
 
