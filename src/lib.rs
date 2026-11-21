@@ -1,6 +1,4 @@
 #![deny(clippy::all)]
-#![feature(portable_simd)]
-#![feature(iter_map_windows)]
 
 #[macro_use]
 extern crate napi_derive;

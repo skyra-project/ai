@@ -103,7 +103,7 @@
 			"prettier --write"
 		],
 		".rs": [
-			"cargo +nightly fmt"
+			"cargo fmt"
 		],
 		"*.toml": [
 			"taplo format"

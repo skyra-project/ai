@@ -1,8 +1,4 @@
-use std::{
-	cmp,
-	hint::unreachable_unchecked,
-	simd::{cmp::SimdPartialEq, u8x4, Mask, Simd},
-};
+use std::cmp;
 
 use napi::{bindgen_prelude::Uint8Array, Error, Result};
 
@@ -54,15 +50,11 @@ const AVAILABLE_DIAGONAL_BL: [u8; BOARD_CELLS] = [
 pub type AiCells = [Player; BOARD_CELLS];
 pub type AiRemaining = [u8; BOARD_WIDTH];
 
-const SCORE_PLAYER_MASK_HUMAN: Simd<u8, 4> = u8x4::from_array([Player::Human as u8; 4]);
-const SCORE_PLAYER_MASK_MACHINE: Simd<u8, 4> = u8x4::from_array([Player::Machine as u8; 4]);
-
 #[napi]
 pub struct ConnectFour {
 	cells: AiCells,
 	remaining: AiRemaining,
 	empty: u8,
-	score_player_mask: Simd<u8, 4>,
 }
 
 /// Checks a series of pointer offsets to see if any overlapping groups of 4 are
@@ -133,29 +125,27 @@ macro_rules! gen_offset_array {
 	};
 }
 
-/// Converts a 4-bit bit mask in the form of a [`Mask`] to a count of the number
-/// of bits set to 1, which is used to determine the number of empty and player
-/// pieces in a window.
-///
-/// # Remarks
-///
-/// This function does not use `.count_ones()` because it produces more
-/// instructions, leading to a slower implementation. Because the number of
-/// possible bit masks is small, this function is implemented as a match
-/// statement.
-///
-/// # Safety
-///
-/// Undefined behaviour is caused if the bitmask is not a valid 4-bit bitmask,
-/// which is guaranteed by the [`Mask`] type.
-fn bitmask_to_count(mask: Mask<i8, 4>) -> u8 {
-	match mask.to_bitmask() {
-		0b0000 => 0,
-		0b0001 | 0b0010 | 0b0100 | 0b1000 => 1,
-		0b0011 | 0b0101 | 0b0110 | 0b1001 | 0b1010 | 0b1100 => 2,
-		0b0111 | 0b1011 | 0b1101 | 0b1110 => 3,
-		0b1111 => 4,
-		_ => unsafe { unreachable_unchecked() },
+/// Scores a window of 4 cells for `player`: open threes and twos count for
+/// whoever holds them, anything else is 0.
+fn evaluate_window(player: Player, window: &[Player]) -> i32 {
+	debug_assert_ne!(player, Player::Unset);
+
+	let mut player_pieces = 0;
+	let mut empty_pieces = 0;
+	for &cell in window {
+		if cell == player {
+			player_pieces += 1;
+		} else if cell == Player::Unset {
+			empty_pieces += 1;
+		}
+	}
+
+	match (player_pieces, empty_pieces) {
+		(3, 1) => 100,
+		(2, 2) => 10,
+		(0, 2) => -10,
+		(0, 1) => -100,
+		_ => 0,
 	}
 }
 
@@ -170,7 +160,7 @@ impl ConnectFour {
 		};
 		let empty = remaining.iter().sum();
 
-		Self { cells, remaining, empty, score_player_mask: SCORE_PLAYER_MASK_HUMAN }
+		Self { cells, remaining, empty }
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -291,74 +281,16 @@ impl ConnectFour {
 		self.cells[offset] = Player::Unset;
 	}
 
-	fn evaluate_window(&self, player: Player, window: &[u8; 4]) -> i32 {
-		debug_assert_ne!(player, Player::Unset);
-
-		const MASK_EMPTY: Simd<u8, 4> = u8x4::from_array([Player::Unset as u8; 4]);
-
-		let v = u8x4::from_slice(window);
-		let empty_pieces = bitmask_to_count(v.simd_eq(MASK_EMPTY));
-		let player_pieces = bitmask_to_count(v.simd_eq(self.score_player_mask));
-
-		// The sum of empty and player pieces must be less than or equal to 4:
-		debug_assert!(empty_pieces + player_pieces <= 4);
-		// Winning moves will never call this function:
-		debug_assert_ne!(player_pieces, 4);
-		// Losing moves will never call this function:
-		debug_assert_ne!(player_pieces + empty_pieces, 0);
-
-		// The mask is a combined octal pair, where the first octal represents
-		// the number of player pieces, and the last octal represents the
-		// number of empty pieces.
-		//
-		// Since the player pieces, opponent pieces, and empty pieces are
-		// mutually exclusive and sum to 4, these are the only fields
-		// required.
-		//
-		// For example, if there are no player pieces and 1 empty piece, there
-		// must be 3 opponent pieces - a state represented as `0o0_1`.
-		//
-		// There can be up to 4 empty pieces, and up to 3 pieces for the
-		// player or the opponent, since a 4th piece would be a winning move
-		// and would not reach this function.
-		let mask: u8 = (player_pieces << 3) | empty_pieces;
-
-		#[allow(clippy::manual_range_patterns)]
-		match mask {
-			// 4 player pieces: (winning move, cannot happen here)
-			0o4_0 => unsafe { unreachable_unchecked() },
-
-			// 3 player pieces:
-			0o3_1 => 100,
-			0o3_0 => 0,
-
-			// 2 player pieces:
-			0o2_2 => 10,
-			0o2_1 | 0o2_0 => 0,
-
-			// 1 player piece:
-			0o1_0 | 0o1_1 | 0o1_2 | 0o1_3 => 0,
-
-			// 0 player pieces:
-			// - 0 empty pieces (losing move, cannot happen here)
-			0o0_0 => unsafe { unreachable_unchecked() },
-			0o0_1 => -100,
-			0o0_2 => -10,
-			0o0_3 | 0o0_4 => 0,
-
-			// This should never happen:
-			_ => unsafe { unreachable_unchecked() },
-		}
-	}
-
 	#[inline(always)]
 	fn sum_windows(&self, player: Player, index: usize, offsets: &[usize], amount: usize) -> i32 {
 		debug_assert!(amount <= offsets.len());
 
-		(0..amount)
-			.map(|x| unsafe { *self.cells.get_unchecked(index + offsets[x]) }.into())
-			.map_windows(|window: &[u8; 4]| self.evaluate_window(player, window))
-			.sum()
+		let mut line = [Player::Unset; BOARD_WIDTH];
+		for x in 0..amount {
+			line[x] = unsafe { *self.cells.get_unchecked(index + offsets[x]) };
+		}
+
+		line[..amount].windows(4).map(|window| evaluate_window(player, window)).sum()
 	}
 
 	fn score_position_center_column(&self, player: Player) -> i32 {
@@ -496,7 +428,6 @@ impl ConnectFour {
 		}
 
 		if remaining == 0 {
-			self.score_player_mask = SCORE_PLAYER_MASK_HUMAN;
 			return self.score_position(Player::Human);
 		}
 
@@ -546,7 +477,6 @@ impl ConnectFour {
 		}
 
 		if remaining == 0 {
-			self.score_player_mask = SCORE_PLAYER_MASK_MACHINE;
 			return self.score_position(Player::Machine);
 		}
 
@@ -672,7 +602,6 @@ impl ConnectFour {
 				cells: [Player::Unset; BOARD_CELLS],
 				remaining: [BOARD_HEIGHT as u8; BOARD_WIDTH],
 				empty: BOARD_CELLS as u8,
-				score_player_mask: SCORE_PLAYER_MASK_HUMAN,
 			})
 		}
 	}
