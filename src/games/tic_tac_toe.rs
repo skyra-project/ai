@@ -186,7 +186,7 @@ impl TicTacToe {
 
 		let mut max_v = i8::MIN;
 		let mut column = U_INVALID_INDEX;
-		for cell in 0..BOARD_WIDTH {
+		for cell in 0..BOARD_CELLS {
 			if !self.available(cell) {
 				continue;
 			}
@@ -430,5 +430,29 @@ mod tests {
 
 	mod max_top {}
 
-	mod get_best_move {}
+	fn create_board(human: &[usize], machine: &[usize]) -> AiCells {
+		let mut cells = create_cells!();
+		for &i in human {
+			cells[i] = Player::Human;
+		}
+		for &i in machine {
+			cells[i] = Player::Machine;
+		}
+		cells
+	}
+
+	mod get_best_move {
+		use super::{super::*, create_board};
+
+		// H | H | M
+		// --+---+--
+		// _ | H | M
+		// --+---+--
+		// _ | _ | v
+		#[test]
+		fn test_takes_win_outside_first_row() {
+			let mut board = TicTacToe::new(create_board(&[0, 1, 4], &[2, 5]));
+			assert_eq!(board.get_best_move(9), 8);
+		}
+	}
 }
