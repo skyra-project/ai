@@ -78,6 +78,7 @@ impl TicTacToe {
 		debug_assert!(self.cells[cell] == Player::Unset);
 
 		self.cells[cell] = player;
+		self.empty -= 1;
 	}
 
 	fn remove(&mut self, cell: usize) {
@@ -85,6 +86,7 @@ impl TicTacToe {
 		debug_assert!(self.cells[cell] != Player::Unset);
 
 		self.cells[cell] = Player::Unset;
+		self.empty += 1;
 	}
 
 	fn min(&mut self, last_cell_offset: usize, remaining: u8, alpha: i8, beta: i8) -> i8 {
@@ -92,7 +94,7 @@ impl TicTacToe {
 			return OUTCOME_MACHINE_WINS;
 		}
 
-		if remaining == 0 {
+		if self.empty == 0 || remaining == 0 {
 			return OUTCOME_DRAW;
 		}
 
@@ -137,7 +139,7 @@ impl TicTacToe {
 			return OUTCOME_HUMAN_WINS;
 		}
 
-		if remaining == 0 {
+		if self.empty == 0 || remaining == 0 {
 			return OUTCOME_DRAW;
 		}
 
@@ -195,7 +197,7 @@ impl TicTacToe {
 			// That's one branch of the game tree:
 			self.add(cell, Player::Machine);
 
-			let points = self.min(cell, remaining, DEFAULT_ALPHA, DEFAULT_BETA);
+			let points = self.min(cell, remaining - 1, DEFAULT_ALPHA, DEFAULT_BETA);
 
 			// Setting back the field to empty:
 			self.remove(cell);
@@ -283,7 +285,6 @@ impl TicTacToe {
 		napi_assert!(self.cells[c] == Player::Unset);
 
 		self.add(c, player);
-		self.empty -= 1;
 		Ok(self.status(c))
 	}
 
@@ -442,7 +443,20 @@ mod tests {
 
 	mod min {}
 
-	mod max {}
+	mod max {
+		use super::{super::*, create_board};
+
+		// H | M | H
+		// --+---+--
+		// H | M | M
+		// --+---+--
+		// M | H | H
+		#[test]
+		fn test_full_board_is_draw() {
+			let mut board = TicTacToe::new(create_board(&[0, 2, 3, 7, 8], &[1, 4, 5, 6]));
+			assert_eq!(board.max(8, 3, i8::MIN, i8::MAX), OUTCOME_DRAW);
+		}
+	}
 
 	mod max_top {}
 
@@ -469,6 +483,43 @@ mod tests {
 		fn test_takes_win_outside_first_row() {
 			let mut board = TicTacToe::new(create_board(&[0, 1, 4], &[2, 5]));
 			assert_eq!(board.get_best_move(9), 8);
+		}
+
+		/// Plays every human move from this position, answering each with the
+		/// machine's best move, and asserts the human never wins.
+		fn play_human(board: &mut TicTacToe) {
+			for cell in 0..BOARD_CELLS {
+				if !board.available(cell) {
+					continue;
+				}
+
+				board.add(cell, Player::Human);
+				assert!(!board.status(cell), "human won: {:?}", board.cells);
+				if board.empty > 0 {
+					let reply = board.get_best_move(9);
+					assert!(reply < BOARD_CELLS, "no reply: {:?}", board.cells);
+
+					board.add(reply, Player::Machine);
+					if !board.status(reply) {
+						play_human(board);
+					}
+					board.remove(reply);
+				}
+				board.remove(cell);
+			}
+		}
+
+		#[test]
+		fn test_never_loses_human_first() {
+			play_human(&mut TicTacToe::new(create_cells!()));
+		}
+
+		#[test]
+		fn test_never_loses_machine_first() {
+			let mut board = TicTacToe::new(create_cells!());
+			let first = board.get_best_move(9);
+			board.add(first, Player::Machine);
+			play_human(&mut board);
 		}
 	}
 }

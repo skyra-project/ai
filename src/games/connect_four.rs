@@ -10,6 +10,7 @@ pub const BOARD_CELLS: usize = BOARD_WIDTH * BOARD_HEIGHT;
 
 const OUTCOME_HUMAN_WINS: i32 = -999_999_999;
 const OUTCOME_MACHINE_WINS: i32 = 999_999_999;
+const OUTCOME_DRAW: i32 = 0;
 
 const AVAILABLE_BOTTOM: [u8; BOARD_CELLS] = [
 	0b0011, 0b0011, 0b0011, 0b0011, 0b0011, 0b0011, 0b0011, //
@@ -269,6 +270,7 @@ impl ConnectFour {
 
 		self.remaining[column] -= 1;
 		self.cells[offset] = player;
+		self.empty -= 1;
 	}
 
 	fn remove(&mut self, column: usize, offset: usize) {
@@ -279,6 +281,7 @@ impl ConnectFour {
 
 		self.remaining[column] += 1;
 		self.cells[offset] = Player::Unset;
+		self.empty += 1;
 	}
 
 	#[inline(always)]
@@ -427,6 +430,10 @@ impl ConnectFour {
 			return OUTCOME_MACHINE_WINS;
 		}
 
+		if self.empty == 0 {
+			return OUTCOME_DRAW;
+		}
+
 		if remaining == 0 {
 			return self.score_position(Player::Machine);
 		}
@@ -474,6 +481,10 @@ impl ConnectFour {
 	fn max(&mut self, last_cell_offset: usize, remaining: u8, alpha: i32, beta: i32) -> i32 {
 		if self.status(last_cell_offset) {
 			return OUTCOME_HUMAN_WINS;
+		}
+
+		if self.empty == 0 {
+			return OUTCOME_DRAW;
 		}
 
 		if remaining == 0 {
@@ -540,7 +551,7 @@ impl ConnectFour {
 			// That's one branch of the game tree:
 			self.add(c, offset, Player::Machine);
 
-			let points = self.min(offset, remaining, DEFAULT_ALPHA, DEFAULT_BETA);
+			let points = self.min(offset, remaining - 1, DEFAULT_ALPHA, DEFAULT_BETA);
 
 			// Setting back the field to empty:
 			self.remove(c, offset);
@@ -628,7 +639,6 @@ impl ConnectFour {
 
 		let offset = self.piece_offset(c);
 		self.add(c, offset, player);
-		self.empty -= 1;
 		Ok(self.status(offset))
 	}
 
@@ -1401,6 +1411,25 @@ mod tests {
 		fn test_max_scores_for_machine() {
 			let mut board = ConnectFour::new(create_board(&[36, 37, 38], &[41]));
 			assert!(board.max(38, 0, i32::MIN, i32::MAX) < 0);
+		}
+
+		// H H M M H H M (0..7)
+		// M M H H M M H (7..14)
+		// H H M M H H M (14..21)
+		// M M H H M M H (21..28)
+		// H H M M H H M (28..35)
+		// M M H H M M H (35..42)
+		#[test]
+		fn test_full_board_is_draw() {
+			let mut cells = [Player::Unset; BOARD_CELLS];
+			for (i, cell) in cells.iter_mut().enumerate() {
+				let (row, column) = (i / BOARD_WIDTH, i % BOARD_WIDTH);
+				*cell = if (column / 2 + row) % 2 == 0 { Player::Human } else { Player::Machine };
+			}
+
+			let mut board = ConnectFour::new(cells);
+			assert_eq!(board.max(0, 3, i32::MIN, i32::MAX), OUTCOME_DRAW);
+			assert_eq!(board.min(2, 3, i32::MIN, i32::MAX), OUTCOME_DRAW);
 		}
 	}
 
