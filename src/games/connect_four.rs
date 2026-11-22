@@ -1386,8 +1386,25 @@ mod tests {
 		cells
 	}
 
+	/// A full board with no four in a row:
+	///
+	/// H H M M H H M (0..7)
+	/// M M H H M M H (7..14)
+	/// H H M M H H M (14..21)
+	/// M M H H M M H (21..28)
+	/// H H M M H H M (28..35)
+	/// M M H H M M H (35..42)
+	fn draw_board() -> AiCells {
+		let mut cells = create_cells!();
+		for (i, cell) in cells.iter_mut().enumerate() {
+			let (row, column) = (i / BOARD_WIDTH, i % BOARD_WIDTH);
+			*cell = if (column / 2 + row) % 2 == 0 { Player::Human } else { Player::Machine };
+		}
+		cells
+	}
+
 	mod leaf {
-		use super::{super::*, create_board};
+		use super::{super::*, create_board, draw_board};
 
 		// _ _ _ _ _ _ _ (0..7)
 		// _ _ _ _ _ _ _ (7..14)
@@ -1413,23 +1430,85 @@ mod tests {
 			assert!(board.max(38, 0, i32::MIN, i32::MAX) < 0);
 		}
 
-		// H H M M H H M (0..7)
-		// M M H H M M H (7..14)
-		// H H M M H H M (14..21)
-		// M M H H M M H (21..28)
-		// H H M M H H M (28..35)
-		// M M H H M M H (35..42)
 		#[test]
 		fn test_full_board_is_draw() {
-			let mut cells = [Player::Unset; BOARD_CELLS];
-			for (i, cell) in cells.iter_mut().enumerate() {
-				let (row, column) = (i / BOARD_WIDTH, i % BOARD_WIDTH);
-				*cell = if (column / 2 + row) % 2 == 0 { Player::Human } else { Player::Machine };
-			}
-
-			let mut board = ConnectFour::new(cells);
+			let mut board = ConnectFour::new(draw_board());
 			assert_eq!(board.max(0, 3, i32::MIN, i32::MAX), OUTCOME_DRAW);
 			assert_eq!(board.min(2, 3, i32::MIN, i32::MAX), OUTCOME_DRAW);
+		}
+	}
+
+	mod get_best_move {
+		use super::{super::*, create_board, draw_board};
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ _ (14..21)
+		// _ _ _ _ _ _ _ (21..28)
+		// H H H _ _ _ _ (28..35)
+		// M M M v _ _ _ (35..42)
+		#[test]
+		fn test_takes_horizontal_win() {
+			for depth in 1..=7 {
+				let mut board = ConnectFour::new(create_board(&[28, 29, 30], &[35, 36, 37]));
+				assert_eq!(board.get_best_move(depth), 3, "depth {depth}");
+			}
+		}
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ v (14..21)
+		// _ _ _ _ _ H M (21..28)
+		// _ _ _ _ _ H M (28..35)
+		// _ _ _ _ _ H M (35..42)
+		#[test]
+		fn test_takes_vertical_win() {
+			for depth in 1..=7 {
+				let mut board = ConnectFour::new(create_board(&[26, 33, 40], &[27, 34, 41]));
+				assert_eq!(board.get_best_move(depth), 6, "depth {depth}");
+			}
+		}
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ _ (14..21)
+		// _ _ _ _ _ _ _ (21..28)
+		// M _ M _ _ _ _ (28..35)
+		// H H H v _ _ _ (35..42)
+		#[test]
+		fn test_blocks_horizontal_loss() {
+			for depth in 2..=7 {
+				let mut board = ConnectFour::new(create_board(&[35, 36, 37], &[28, 30]));
+				assert_eq!(board.get_best_move(depth), 3, "depth {depth}");
+			}
+		}
+
+		// _ _ _ _ _ _ _ (0..7)
+		// _ _ _ _ _ _ _ (7..14)
+		// _ _ _ _ _ _ _ (14..21)
+		// _ _ _ _ _ _ _ (21..28)
+		// _ _ _ _ _ _ _ (28..35)
+		// _ _ _ _ _ _ _ (35..42)
+		#[test]
+		fn test_opens_in_the_centre() {
+			let mut board = ConnectFour::new(create_board(&[], &[]));
+			assert_eq!(board.get_best_move(5), 3);
+		}
+
+		// The only free cell is the top of column 0.
+		#[test]
+		fn test_last_move() {
+			let mut cells = draw_board();
+			cells[0] = Player::Unset;
+
+			let mut board = ConnectFour::new(cells);
+			assert_eq!(board.get_best_move(5), 0);
+		}
+
+		#[test]
+		fn test_full_board() {
+			let mut board = ConnectFour::new(draw_board());
+			assert_eq!(board.get_best_move(5), U_INVALID_INDEX);
 		}
 	}
 
