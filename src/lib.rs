@@ -10,7 +10,7 @@ mod games {
 
 #[napi]
 #[repr(u8)]
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Player {
 	Unset,
 	Human,
