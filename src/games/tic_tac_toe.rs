@@ -1,8 +1,8 @@
 use std::cmp;
 
-use napi::{bindgen_prelude::Uint8Array, Error, Result};
+use napi::{bindgen_prelude::Uint8Array, Error};
 
-use crate::{isize_to_usize, many_eq, napi_assert, Cell, U_INVALID_INDEX};
+use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Outcome, Player, Result};
 
 pub const BOARD_WIDTH: usize = 3;
 pub const BOARD_HEIGHT: usize = 3;
@@ -18,12 +18,22 @@ pub type AiCells = [Cell; BOARD_CELLS];
 pub struct TicTacToe {
 	cells: AiCells,
 	empty: u8,
+	outcome: Outcome,
 }
 
 impl TicTacToe {
 	pub fn new(cells: AiCells) -> Self {
-		let empty: u8 = cells.iter().filter(|&&c| c == Cell::Unset).count().try_into().unwrap();
-		Self { cells, empty }
+		let empty = cells.iter().filter(|&&c| c == Cell::Unset).count() as u8;
+
+		let mut board = Self { cells, empty, outcome: Outcome::Continue };
+		board.outcome = if (0..BOARD_CELLS).any(|i| board.cells[i] != Cell::Unset && board.status(i)) {
+			Outcome::Win
+		} else if board.empty == 0 {
+			Outcome::Draw
+		} else {
+			Outcome::Continue
+		};
+		board
 	}
 
 	fn status_horizontal(&self, cell: usize) -> bool {
@@ -178,16 +188,16 @@ impl TicTacToe {
 		max_v
 	}
 
-	fn max_top(&mut self, remaining: u8) -> usize {
+	fn max_top(&mut self, remaining: u8) -> Option<usize> {
 		if remaining == 0 {
-			return U_INVALID_INDEX;
+			return None;
 		}
 
 		const DEFAULT_ALPHA: i8 = i8::MIN;
 		const DEFAULT_BETA: i8 = i8::MAX;
 
 		let mut max_v = i8::MIN;
-		let mut column = U_INVALID_INDEX;
+		let mut column = None;
 		for cell in 0..BOARD_CELLS {
 			if !self.available(cell) {
 				continue;
@@ -204,7 +214,7 @@ impl TicTacToe {
 
 			if points > max_v {
 				max_v = points;
-				column = cell;
+				column = Some(cell);
 
 				// Break the loop earlier if we have found a winning move:
 				if points >= OUTCOME_MACHINE_WINS {
@@ -216,8 +226,8 @@ impl TicTacToe {
 		column
 	}
 
-	/// Returns the optimal move from the AI, -1 if no move was possible.
-	pub fn get_best_move(&mut self, maximum_depth: u8) -> usize {
+	/// Returns the optimal move from the AI, `None` if no move was possible.
+	pub fn get_best_move(&mut self, maximum_depth: u8) -> Option<usize> {
 		// If remaining is 9, then the board is empty.
 		//
 		// Strategically speaking, the middle position in TicTacToe is always the best,
@@ -236,7 +246,7 @@ impl TicTacToe {
 		// possibilities. On a board with one move in, there are 40,320 possibilities.
 		// That's a lot less.
 		if self.empty == 9 {
-			4
+			Some(4)
 		} else {
 			self.max_top(cmp::min(self.empty, maximum_depth))
 		}
@@ -245,52 +255,73 @@ impl TicTacToe {
 
 #[napi]
 impl TicTacToe {
+	/// Creates a game from a 9-byte board, row by row from the top
+	/// (`board[column + row * 3]`): 0 is empty, 1 the human and 2 the machine.
+	/// Defaults to an empty board.
+	///
+	/// Throws `ERR_INVALID_BOARD`.
 	#[napi(constructor)]
-	pub fn js_new(values: Option<Uint8Array>) -> Result<Self> {
-		if let Some(v) = values {
-			let input = v.to_vec();
-			if input.len() != BOARD_CELLS {
-				return Err(Error::from_reason("data must have exactly 9 numbers"));
-			}
-
-			let mut cells: AiCells = [Cell::Unset; BOARD_CELLS];
-			for i in 0..BOARD_CELLS {
-				cells[i] = Cell::try_from(input[i]).map_err(Error::from_reason)?;
-			}
-
-			Ok(TicTacToe::new(cells))
-		} else {
-			Ok(Self { cells: [Cell::Unset; BOARD_CELLS], empty: BOARD_CELLS as u8 })
+	pub fn js_new(board: Option<Uint8Array>) -> Result<Self> {
+		match board {
+			Some(board) => Ok(Self::new(parse_board(&board)?)),
+			None => Ok(Self::new([Cell::Unset; BOARD_CELLS])),
 		}
 	}
 
+	/// The board, in the constructor's format.
 	#[napi(getter = board)]
 	pub fn js_get_board(&self) -> Uint8Array {
 		Uint8Array::new(self.cells.map(|v| v as u8).to_vec())
 	}
 
+	/// Whether someone has won, the board is full, or play goes on.
+	#[napi(getter = status)]
+	pub fn js_status(&self) -> Outcome {
+		self.outcome
+	}
+
+	/// Whether `cell` (0-8) is empty.
+	///
+	/// Throws `ERR_OUT_OF_RANGE`.
 	#[napi(js_name = "available")]
 	pub fn js_available(&self, cell: i32) -> Result<bool> {
-		Ok(self.available(isize_to_usize!(cell, BOARD_CELLS)?))
+		Ok(self.available(parse_index("cell", cell, BOARD_CELLS)?))
 	}
 
-	#[napi(getter = finished)]
-	pub fn js_finished(&self) -> bool {
-		self.empty == 0
-	}
-
+	/// Places `player`'s mark on `cell` (0-8) and returns the new status.
+	///
+	/// Throws `ERR_OUT_OF_RANGE`, `ERR_GAME_OVER`, or `ERR_OCCUPIED` when the
+	/// cell is taken.
 	#[napi(js_name = "add")]
-	pub fn js_add(&mut self, cell: i32, player: Cell) -> Result<bool> {
-		let c = isize_to_usize!(cell, BOARD_CELLS)?;
-		napi_assert!(self.cells[c] == Cell::Unset);
+	pub fn js_add(&mut self, cell: i32, player: Player) -> Result<Outcome> {
+		let cell = parse_index("cell", cell, BOARD_CELLS)?;
+		if self.outcome != Outcome::Continue {
+			return Err(Error::new(ErrorCode::GameOver, "the game is over"));
+		}
+		if !self.available(cell) {
+			return Err(Error::new(ErrorCode::Occupied, format!("cell {cell} is taken")));
+		}
 
-		self.add(c, player);
-		Ok(self.status(c))
+		self.add(cell, player.into());
+		self.outcome = if self.status(cell) {
+			Outcome::Win
+		} else if self.empty == 0 {
+			Outcome::Draw
+		} else {
+			Outcome::Continue
+		};
+		Ok(self.outcome)
 	}
 
+	/// The machine's best cell, searching `depth` plies (default 5, clamped to
+	/// 1-9), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
-	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Result<i32> {
-		Ok(self.get_best_move(depth.unwrap_or(5).try_into().unwrap()).try_into().unwrap())
+	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
+		if self.outcome != Outcome::Continue {
+			return None;
+		}
+
+		self.get_best_move(clamp_depth(depth, BOARD_CELLS)).map(|cell| cell as u32)
 	}
 }
 
@@ -422,12 +453,12 @@ mod tests {
 	mod available {}
 
 	mod js_add {
-		use super::super::*;
+		use super::{super::*, create_board};
 
 		#[test]
 		fn test_empty_cell() {
 			let mut board = TicTacToe::new(create_cells!());
-			assert!(!board.js_add(0, Cell::Human).unwrap());
+			assert_eq!(board.js_add(0, Player::Human).unwrap(), Outcome::Continue);
 			assert_eq!(board.cells[0], Cell::Human);
 			assert_eq!(board.empty, 8);
 		}
@@ -435,7 +466,33 @@ mod tests {
 		#[test]
 		fn test_taken_cell() {
 			let mut board = TicTacToe::new(create_cells!(0));
-			assert!(board.js_add(0, Cell::Human).is_err());
+			assert_eq!(board.js_add(0, Player::Human).unwrap_err().status, ErrorCode::Occupied);
+		}
+
+		#[test]
+		fn test_out_of_range() {
+			let mut board = TicTacToe::new(create_cells!());
+			assert_eq!(board.js_add(9, Player::Human).unwrap_err().status, ErrorCode::OutOfRange);
+			assert_eq!(board.js_add(-1, Player::Human).unwrap_err().status, ErrorCode::OutOfRange);
+		}
+
+		#[test]
+		fn test_win_ends_the_game() {
+			let mut board = TicTacToe::new(create_cells!(0, 1));
+			assert_eq!(board.js_add(2, Player::Human).unwrap(), Outcome::Win);
+			assert_eq!(board.js_add(3, Player::Machine).unwrap_err().status, ErrorCode::GameOver);
+			assert_eq!(board.js_get_best_move(None), None);
+		}
+
+		// H | M | H
+		// --+---+--
+		// H | M | M
+		// --+---+--
+		// M | H | v
+		#[test]
+		fn test_draw() {
+			let mut board = TicTacToe::new(create_board(&[0, 2, 3, 7], &[1, 4, 5, 6]));
+			assert_eq!(board.js_add(8, Player::Human).unwrap(), Outcome::Draw);
 		}
 	}
 
@@ -482,7 +539,7 @@ mod tests {
 		#[test]
 		fn test_takes_win_outside_first_row() {
 			let mut board = TicTacToe::new(create_board(&[0, 1, 4], &[2, 5]));
-			assert_eq!(board.get_best_move(9), 8);
+			assert_eq!(board.get_best_move(9), Some(8));
 		}
 
 		/// Plays every human move from this position, answering each with the
@@ -496,8 +553,7 @@ mod tests {
 				board.add(cell, Cell::Human);
 				assert!(!board.status(cell), "human won: {:?}", board.cells);
 				if board.empty > 0 {
-					let reply = board.get_best_move(9);
-					assert!(reply < BOARD_CELLS, "no reply: {:?}", board.cells);
+					let reply = board.get_best_move(9).expect("no reply");
 
 					board.add(reply, Cell::Machine);
 					if !board.status(reply) {
@@ -517,7 +573,7 @@ mod tests {
 		#[test]
 		fn test_never_loses_machine_first() {
 			let mut board = TicTacToe::new(create_cells!());
-			let first = board.get_best_move(9);
+			let first = board.get_best_move(9).unwrap();
 			board.add(first, Cell::Machine);
 			play_human(&mut board);
 		}

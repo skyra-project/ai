@@ -10,27 +10,79 @@
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1';
 
 export declare class ConnectFour {
-	constructor(values?: Uint8Array | undefined | null);
+	/**
+	 * Creates a game from a 42-byte board, row by row from the top
+	 * (`board[column + row * 7]`): 0 is empty, 1 the human and 2 the machine.
+	 * Defaults to an empty board.
+	 *
+	 * Throws `ERR_INVALID_BOARD`.
+	 */
+	constructor(board?: Uint8Array | undefined | null);
+	/** The board, in the constructor's format. */
 	get board(): Uint8Array;
+	/** Whether someone has won, the board is full, or play goes on. */
+	get status(): Outcome;
+	/**
+	 * Whether `column` (0-6) has room for a piece.
+	 *
+	 * Throws `ERR_OUT_OF_RANGE`.
+	 */
 	available(column: number): boolean;
-	get finished(): boolean;
-	add(column: number, player: Player): boolean;
-	getBestMove(depth?: number | undefined | null): number;
+	/**
+	 * Drops `player`'s piece into `column` (0-6) and returns the new status.
+	 *
+	 * Throws `ERR_OUT_OF_RANGE`, `ERR_GAME_OVER`, or `ERR_OCCUPIED` when the
+	 * column is full.
+	 */
+	add(column: number, player: Player): Outcome;
+	/**
+	 * The machine's best column, searching `depth` plies (default 5, clamped
+	 * to 1-42), or `null` once the game is over.
+	 */
+	getBestMove(depth?: number | undefined | null): number | null;
 }
 
 export declare class TicTacToe {
-	constructor(values?: Uint8Array | undefined | null);
+	/**
+	 * Creates a game from a 9-byte board, row by row from the top
+	 * (`board[column + row * 3]`): 0 is empty, 1 the human and 2 the machine.
+	 * Defaults to an empty board.
+	 *
+	 * Throws `ERR_INVALID_BOARD`.
+	 */
+	constructor(board?: Uint8Array | undefined | null);
+	/** The board, in the constructor's format. */
 	get board(): Uint8Array;
+	/** Whether someone has won, the board is full, or play goes on. */
+	get status(): Outcome;
+	/**
+	 * Whether `cell` (0-8) is empty.
+	 *
+	 * Throws `ERR_OUT_OF_RANGE`.
+	 */
 	available(cell: number): boolean;
-	get finished(): boolean;
-	add(cell: number, player: Player): boolean;
-	getBestMove(depth?: number | undefined | null): number;
+	/**
+	 * Places `player`'s mark on `cell` (0-8) and returns the new status.
+	 *
+	 * Throws `ERR_OUT_OF_RANGE`, `ERR_GAME_OVER`, or `ERR_OCCUPIED` when the
+	 * cell is taken.
+	 */
+	add(cell: number, player: Player): Outcome;
+	/**
+	 * The machine's best cell, searching `depth` plies (default 5, clamped to
+	 * 1-9), or `null` once the game is over.
+	 */
+	getBestMove(depth?: number | undefined | null): number | null;
 }
 
-export declare const INVALID_INDEX: number;
+/** The `code` of every error thrown by the games. */
+export type ErrorCode = 'ERR_INVALID_BOARD' | 'ERR_OUT_OF_RANGE' | 'ERR_OCCUPIED' | 'ERR_GAME_OVER';
 
-export declare enum Player {
-	Unset = 0,
-	Human = 1,
-	Machine = 2
-}
+/** The state of a game: someone has won, the board is full, or play goes on. */
+export type Outcome = 'win' | 'draw' | 'continue';
+
+/**
+ * A player who can make a move. On a board, `human` is stored as 1 and
+ * `machine` as 2.
+ */
+export type Player = 'human' | 'machine';

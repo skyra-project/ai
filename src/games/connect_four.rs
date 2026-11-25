@@ -1,8 +1,8 @@
 use std::cmp;
 
-use napi::{bindgen_prelude::Uint8Array, Error, Result};
+use napi::{bindgen_prelude::Uint8Array, Error};
 
-use crate::{isize_to_usize, many_eq, napi_assert, Cell, U_INVALID_INDEX};
+use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Outcome, Player, Result};
 
 pub const BOARD_WIDTH: usize = 7;
 pub const BOARD_HEIGHT: usize = 6;
@@ -56,6 +56,7 @@ pub struct ConnectFour {
 	cells: AiCells,
 	remaining: AiRemaining,
 	empty: u8,
+	outcome: Outcome,
 }
 
 /// Checks a series of pointer offsets to see if any overlapping groups of 4 are
@@ -161,7 +162,15 @@ impl ConnectFour {
 		};
 		let empty = remaining.iter().sum();
 
-		Self { cells, remaining, empty }
+		let mut board = Self { cells, remaining, empty, outcome: Outcome::Continue };
+		board.outcome = if (0..BOARD_CELLS).any(|i| board.cells[i] != Cell::Unset && board.status(i)) {
+			Outcome::Win
+		} else if board.empty == 0 {
+			Outcome::Draw
+		} else {
+			Outcome::Continue
+		};
+		board
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -530,16 +539,16 @@ impl ConnectFour {
 		max_v
 	}
 
-	fn max_top(&mut self, remaining: u8) -> usize {
+	fn max_top(&mut self, remaining: u8) -> Option<usize> {
 		if remaining == 0 {
-			return U_INVALID_INDEX;
+			return None;
 		}
 
 		const DEFAULT_ALPHA: i32 = i32::MIN;
 		const DEFAULT_BETA: i32 = i32::MAX;
 
 		let mut max_v = i32::MIN;
-		let mut column = U_INVALID_INDEX;
+		let mut column = None;
 		for c in 0..BOARD_WIDTH {
 			if !self.available(c) {
 				continue;
@@ -558,14 +567,14 @@ impl ConnectFour {
 
 			if points > max_v {
 				max_v = points;
-				column = c;
+				column = Some(c);
 			}
 		}
 
 		column
 	}
 
-	fn get_best_move(&mut self, maximum_depth: u8) -> usize {
+	fn get_best_move(&mut self, maximum_depth: u8) -> Option<usize> {
 		// If remaining is 42, then the board is empty.
 		//
 		// Strategically speaking, the middle position in ConnectFour is always the
@@ -584,7 +593,7 @@ impl ConnectFour {
 		// Hardcoding this is useful, on an empty board, there are 4,531,985,219,092
 		// possibilities.
 		if self.empty == 42 {
-			3
+			Some(3)
 		} else {
 			// Process the best move for the AI.
 			self.max_top(cmp::min(self.empty, maximum_depth))
@@ -594,57 +603,74 @@ impl ConnectFour {
 
 #[napi]
 impl ConnectFour {
+	/// Creates a game from a 42-byte board, row by row from the top
+	/// (`board[column + row * 7]`): 0 is empty, 1 the human and 2 the machine.
+	/// Defaults to an empty board.
+	///
+	/// Throws `ERR_INVALID_BOARD`.
 	#[napi(constructor)]
-	pub fn js_new(values: Option<Uint8Array>) -> Result<Self> {
-		if let Some(v) = values {
-			let input = v.to_vec();
-			if input.len() != BOARD_CELLS {
-				return Err(Error::from_reason("data must have exactly 42 numbers"));
-			}
-
-			let mut cells: AiCells = [Cell::Unset; BOARD_CELLS];
-			for i in 0..BOARD_CELLS {
-				cells[i] = Cell::try_from(input[i]).map_err(Error::from_reason)?;
-			}
-
-			Ok(ConnectFour::new(cells))
-		} else {
-			Ok(Self {
-				cells: [Cell::Unset; BOARD_CELLS],
-				remaining: [BOARD_HEIGHT as u8; BOARD_WIDTH],
-				empty: BOARD_CELLS as u8,
-			})
+	pub fn js_new(board: Option<Uint8Array>) -> Result<Self> {
+		match board {
+			Some(board) => Ok(Self::new(parse_board(&board)?)),
+			None => Ok(Self::new([Cell::Unset; BOARD_CELLS])),
 		}
 	}
 
+	/// The board, in the constructor's format.
 	#[napi(getter = board)]
 	pub fn js_get_board(&self) -> Uint8Array {
 		Uint8Array::new(self.cells.map(|v| v as u8).to_vec())
 	}
 
+	/// Whether someone has won, the board is full, or play goes on.
+	#[napi(getter = status)]
+	pub fn js_status(&self) -> Outcome {
+		self.outcome
+	}
+
+	/// Whether `column` (0-6) has room for a piece.
+	///
+	/// Throws `ERR_OUT_OF_RANGE`.
 	#[napi(js_name = "available")]
 	pub fn js_available(&self, column: i32) -> Result<bool> {
-		Ok(self.available(isize_to_usize!(column, BOARD_WIDTH)?))
+		Ok(self.available(parse_index("column", column, BOARD_WIDTH)?))
 	}
 
-	#[napi(getter = finished)]
-	pub fn js_finished(&self) -> bool {
-		self.empty == 0
-	}
-
+	/// Drops `player`'s piece into `column` (0-6) and returns the new status.
+	///
+	/// Throws `ERR_OUT_OF_RANGE`, `ERR_GAME_OVER`, or `ERR_OCCUPIED` when the
+	/// column is full.
 	#[napi(js_name = "add")]
-	pub fn js_add(&mut self, column: i32, player: Cell) -> Result<bool> {
-		let c = isize_to_usize!(column, BOARD_WIDTH)?;
-		napi_assert!(self.remaining[c] > 0);
+	pub fn js_add(&mut self, column: i32, player: Player) -> Result<Outcome> {
+		let column = parse_index("column", column, BOARD_WIDTH)?;
+		if self.outcome != Outcome::Continue {
+			return Err(Error::new(ErrorCode::GameOver, "the game is over"));
+		}
+		if !self.available(column) {
+			return Err(Error::new(ErrorCode::Occupied, format!("column {column} is full")));
+		}
 
-		let offset = self.piece_offset(c);
-		self.add(c, offset, player);
-		Ok(self.status(offset))
+		let offset = self.piece_offset(column);
+		self.add(column, offset, player.into());
+		self.outcome = if self.status(offset) {
+			Outcome::Win
+		} else if self.empty == 0 {
+			Outcome::Draw
+		} else {
+			Outcome::Continue
+		};
+		Ok(self.outcome)
 	}
 
+	/// The machine's best column, searching `depth` plies (default 5, clamped
+	/// to 1-42), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
-	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Result<i32> {
-		Ok(self.get_best_move(depth.unwrap_or(5).try_into().unwrap()).try_into().unwrap())
+	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
+		if self.outcome != Outcome::Continue {
+			return None;
+		}
+
+		self.get_best_move(clamp_depth(depth, BOARD_CELLS)).map(|column| column as u32)
 	}
 }
 
@@ -1438,6 +1464,54 @@ mod tests {
 		}
 	}
 
+	mod js_add {
+		use super::{super::*, create_board, draw_board};
+
+		#[test]
+		fn test_drops_to_the_bottom() {
+			let mut board = ConnectFour::new(create_cells!());
+			assert_eq!(board.js_add(0, Player::Human).unwrap(), Outcome::Continue);
+			assert_eq!(board.cells[35], Cell::Human);
+			assert_eq!(board.empty, 41);
+		}
+
+		#[test]
+		fn test_full_column() {
+			let mut board = ConnectFour::new(create_board(&[0, 14, 28], &[7, 21, 35]));
+			assert_eq!(board.js_add(0, Player::Machine).unwrap_err().status, ErrorCode::Occupied);
+		}
+
+		#[test]
+		fn test_out_of_range() {
+			let mut board = ConnectFour::new(create_cells!());
+			assert_eq!(board.js_add(7, Player::Human).unwrap_err().status, ErrorCode::OutOfRange);
+			assert_eq!(board.js_add(-1, Player::Human).unwrap_err().status, ErrorCode::OutOfRange);
+		}
+
+		#[test]
+		fn test_win_ends_the_game() {
+			let mut board = ConnectFour::new(create_cells!(35, 36, 37));
+			assert_eq!(board.js_add(3, Player::Human).unwrap(), Outcome::Win);
+			assert_eq!(board.js_add(4, Player::Machine).unwrap_err().status, ErrorCode::GameOver);
+			assert_eq!(board.js_get_best_move(None), None);
+		}
+
+		#[test]
+		fn test_constructed_win() {
+			let board = ConnectFour::new(create_cells!(35, 36, 37, 38));
+			assert_eq!(board.js_status(), Outcome::Win);
+		}
+
+		#[test]
+		fn test_draw() {
+			let mut cells = draw_board();
+			cells[0] = Cell::Unset;
+
+			let mut board = ConnectFour::new(cells);
+			assert_eq!(board.js_add(0, Player::Human).unwrap(), Outcome::Draw);
+		}
+	}
+
 	mod get_best_move {
 		use super::{super::*, create_board, draw_board};
 
@@ -1451,7 +1525,7 @@ mod tests {
 		fn test_takes_horizontal_win() {
 			for depth in 1..=7 {
 				let mut board = ConnectFour::new(create_board(&[28, 29, 30], &[35, 36, 37]));
-				assert_eq!(board.get_best_move(depth), 3, "depth {depth}");
+				assert_eq!(board.get_best_move(depth), Some(3), "depth {depth}");
 			}
 		}
 
@@ -1465,7 +1539,7 @@ mod tests {
 		fn test_takes_vertical_win() {
 			for depth in 1..=7 {
 				let mut board = ConnectFour::new(create_board(&[26, 33, 40], &[27, 34, 41]));
-				assert_eq!(board.get_best_move(depth), 6, "depth {depth}");
+				assert_eq!(board.get_best_move(depth), Some(6), "depth {depth}");
 			}
 		}
 
@@ -1479,7 +1553,7 @@ mod tests {
 		fn test_blocks_horizontal_loss() {
 			for depth in 2..=7 {
 				let mut board = ConnectFour::new(create_board(&[35, 36, 37], &[28, 30]));
-				assert_eq!(board.get_best_move(depth), 3, "depth {depth}");
+				assert_eq!(board.get_best_move(depth), Some(3), "depth {depth}");
 			}
 		}
 
@@ -1492,7 +1566,7 @@ mod tests {
 		#[test]
 		fn test_opens_in_the_centre() {
 			let mut board = ConnectFour::new(create_board(&[], &[]));
-			assert_eq!(board.get_best_move(5), 3);
+			assert_eq!(board.get_best_move(5), Some(3));
 		}
 
 		// The only free cell is the top of column 0.
@@ -1502,13 +1576,13 @@ mod tests {
 			cells[0] = Cell::Unset;
 
 			let mut board = ConnectFour::new(cells);
-			assert_eq!(board.get_best_move(5), 0);
+			assert_eq!(board.get_best_move(5), Some(0));
 		}
 
 		#[test]
 		fn test_full_board() {
 			let mut board = ConnectFour::new(draw_board());
-			assert_eq!(board.get_best_move(5), U_INVALID_INDEX);
+			assert_eq!(board.get_best_move(5), None);
 		}
 	}
 
@@ -1522,7 +1596,7 @@ mod tests {
 					let mut board = ConnectFour::new($cells);
 					let max = board.max_top(5);
 
-					assert_eq!(max, $outcome);
+					assert_eq!(max, Some($outcome));
 				}
 			)*);
 		}

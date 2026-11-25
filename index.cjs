@@ -970,5 +970,6 @@ module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __n
 module.exports = nativeBinding;
 module.exports.ConnectFour = nativeBinding.ConnectFour;
 module.exports.TicTacToe = nativeBinding.TicTacToe;
-module.exports.INVALID_INDEX = nativeBinding.INVALID_INDEX;
+module.exports.ErrorCode = nativeBinding.ErrorCode;
+module.exports.Outcome = nativeBinding.Outcome;
 module.exports.Player = nativeBinding.Player;
