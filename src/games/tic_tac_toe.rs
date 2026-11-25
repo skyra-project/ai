@@ -2,7 +2,7 @@ use std::cmp;
 
 use napi::{bindgen_prelude::Uint8Array, Error, Result};
 
-use crate::{isize_to_usize, many_eq, napi_assert, Player, U_INVALID_INDEX};
+use crate::{isize_to_usize, many_eq, napi_assert, Cell, U_INVALID_INDEX};
 
 pub const BOARD_WIDTH: usize = 3;
 pub const BOARD_HEIGHT: usize = 3;
@@ -12,7 +12,7 @@ const OUTCOME_HUMAN_WINS: i8 = -20;
 const OUTCOME_MACHINE_WINS: i8 = 20;
 const OUTCOME_DRAW: i8 = 0;
 
-pub type AiCells = [Player; BOARD_CELLS];
+pub type AiCells = [Cell; BOARD_CELLS];
 
 #[napi]
 pub struct TicTacToe {
@@ -22,7 +22,7 @@ pub struct TicTacToe {
 
 impl TicTacToe {
 	pub fn new(cells: AiCells) -> Self {
-		let empty: u8 = cells.iter().filter(|&&c| c == Player::Unset).count().try_into().unwrap();
+		let empty: u8 = cells.iter().filter(|&&c| c == Cell::Unset).count().try_into().unwrap();
 		Self { cells, empty }
 	}
 
@@ -70,12 +70,12 @@ impl TicTacToe {
 	fn available(&self, cell: usize) -> bool {
 		debug_assert!(cell < BOARD_CELLS);
 
-		self.cells[cell] == Player::Unset
+		self.cells[cell] == Cell::Unset
 	}
 
-	fn add(&mut self, cell: usize, player: Player) {
+	fn add(&mut self, cell: usize, player: Cell) {
 		debug_assert!(cell < BOARD_CELLS);
-		debug_assert!(self.cells[cell] == Player::Unset);
+		debug_assert!(self.cells[cell] == Cell::Unset);
 
 		self.cells[cell] = player;
 		self.empty -= 1;
@@ -83,9 +83,9 @@ impl TicTacToe {
 
 	fn remove(&mut self, cell: usize) {
 		debug_assert!(cell < BOARD_CELLS);
-		debug_assert!(self.cells[cell] != Player::Unset);
+		debug_assert!(self.cells[cell] != Cell::Unset);
 
-		self.cells[cell] = Player::Unset;
+		self.cells[cell] = Cell::Unset;
 		self.empty += 1;
 	}
 
@@ -108,10 +108,10 @@ impl TicTacToe {
 		let mut local_beta = beta;
 
 		for cell in 0..BOARD_CELLS {
-			if self.cells[cell] == Player::Unset {
+			if self.cells[cell] == Cell::Unset {
 				// On the empty field player Human makes a move and calls Max
 				// That's one branch of the game tree:
-				self.add(cell, Player::Human);
+				self.add(cell, Cell::Human);
 
 				let m = self.max(cell, remaining - 1, alpha, local_beta);
 
@@ -133,7 +133,7 @@ impl TicTacToe {
 		min_v
 	}
 
-	/// Maximum is Player::Machine
+	/// Maximum is Cell::Machine
 	fn max(&mut self, last_cell_offset: usize, remaining: u8, alpha: i8, beta: i8) -> i8 {
 		if self.status(last_cell_offset) {
 			return OUTCOME_HUMAN_WINS;
@@ -153,10 +153,10 @@ impl TicTacToe {
 		let mut local_alpha = alpha;
 
 		for cell in 0..BOARD_CELLS {
-			if self.cells[cell] == Player::Unset {
+			if self.cells[cell] == Cell::Unset {
 				// On the empty field player Machine makes a move and calls Min
 				// That's one branch of the game tree:
-				self.add(cell, Player::Machine);
+				self.add(cell, Cell::Machine);
 
 				let m = self.min(cell, remaining - 1, local_alpha, beta);
 
@@ -195,7 +195,7 @@ impl TicTacToe {
 
 			// On the empty field player Machine makes a move and calls Min
 			// That's one branch of the game tree:
-			self.add(cell, Player::Machine);
+			self.add(cell, Cell::Machine);
 
 			let points = self.min(cell, remaining - 1, DEFAULT_ALPHA, DEFAULT_BETA);
 
@@ -253,14 +253,14 @@ impl TicTacToe {
 				return Err(Error::from_reason("data must have exactly 9 numbers"));
 			}
 
-			let mut cells: AiCells = [Player::Unset; BOARD_CELLS];
+			let mut cells: AiCells = [Cell::Unset; BOARD_CELLS];
 			for i in 0..BOARD_CELLS {
-				cells[i] = Player::try_from(input[i]).map_err(Error::from_reason)?;
+				cells[i] = Cell::try_from(input[i]).map_err(Error::from_reason)?;
 			}
 
 			Ok(TicTacToe::new(cells))
 		} else {
-			Ok(Self { cells: [Player::Unset; BOARD_CELLS], empty: BOARD_CELLS as u8 })
+			Ok(Self { cells: [Cell::Unset; BOARD_CELLS], empty: BOARD_CELLS as u8 })
 		}
 	}
 
@@ -280,9 +280,9 @@ impl TicTacToe {
 	}
 
 	#[napi(js_name = "add")]
-	pub fn js_add(&mut self, cell: i32, player: Player) -> Result<bool> {
+	pub fn js_add(&mut self, cell: i32, player: Cell) -> Result<bool> {
 		let c = isize_to_usize!(cell, BOARD_CELLS)?;
-		napi_assert!(self.cells[c] == Player::Unset);
+		napi_assert!(self.cells[c] == Cell::Unset);
 
 		self.add(c, player);
 		Ok(self.status(c))
@@ -299,10 +299,10 @@ mod tests {
 	use super::*;
 
 	macro_rules! create_cells {
-		() => ([Player::Unset; 9]);
+		() => ([Cell::Unset; 9]);
 		($($index:expr $(, $tail:expr)*)*) => ($({
 			let mut tmp = create_cells!($($tail),*);
-			tmp[$index] = Player::Human;
+			tmp[$index] = Cell::Human;
 			tmp
 		})*);
 	}
@@ -427,15 +427,15 @@ mod tests {
 		#[test]
 		fn test_empty_cell() {
 			let mut board = TicTacToe::new(create_cells!());
-			assert!(!board.js_add(0, Player::Human).unwrap());
-			assert_eq!(board.cells[0], Player::Human);
+			assert!(!board.js_add(0, Cell::Human).unwrap());
+			assert_eq!(board.cells[0], Cell::Human);
 			assert_eq!(board.empty, 8);
 		}
 
 		#[test]
 		fn test_taken_cell() {
 			let mut board = TicTacToe::new(create_cells!(0));
-			assert!(board.js_add(0, Player::Human).is_err());
+			assert!(board.js_add(0, Cell::Human).is_err());
 		}
 	}
 
@@ -463,10 +463,10 @@ mod tests {
 	fn create_board(human: &[usize], machine: &[usize]) -> AiCells {
 		let mut cells = create_cells!();
 		for &i in human {
-			cells[i] = Player::Human;
+			cells[i] = Cell::Human;
 		}
 		for &i in machine {
-			cells[i] = Player::Machine;
+			cells[i] = Cell::Machine;
 		}
 		cells
 	}
@@ -493,13 +493,13 @@ mod tests {
 					continue;
 				}
 
-				board.add(cell, Player::Human);
+				board.add(cell, Cell::Human);
 				assert!(!board.status(cell), "human won: {:?}", board.cells);
 				if board.empty > 0 {
 					let reply = board.get_best_move(9);
 					assert!(reply < BOARD_CELLS, "no reply: {:?}", board.cells);
 
-					board.add(reply, Player::Machine);
+					board.add(reply, Cell::Machine);
 					if !board.status(reply) {
 						play_human(board);
 					}
@@ -518,7 +518,7 @@ mod tests {
 		fn test_never_loses_machine_first() {
 			let mut board = TicTacToe::new(create_cells!());
 			let first = board.get_best_move(9);
-			board.add(first, Player::Machine);
+			board.add(first, Cell::Machine);
 			play_human(&mut board);
 		}
 	}

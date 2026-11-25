@@ -2,7 +2,7 @@ use std::cmp;
 
 use napi::{bindgen_prelude::Uint8Array, Error, Result};
 
-use crate::{isize_to_usize, many_eq, napi_assert, Player, U_INVALID_INDEX};
+use crate::{isize_to_usize, many_eq, napi_assert, Cell, U_INVALID_INDEX};
 
 pub const BOARD_WIDTH: usize = 7;
 pub const BOARD_HEIGHT: usize = 6;
@@ -48,7 +48,7 @@ const AVAILABLE_DIAGONAL_BL: [u8; BOARD_CELLS] = [
 	0b0011, 0b0011, 0b0011, 0b0011, 0b0010, 0b0001, 0b0000,
 ];
 
-pub type AiCells = [Player; BOARD_CELLS];
+pub type AiCells = [Cell; BOARD_CELLS];
 pub type AiRemaining = [u8; BOARD_WIDTH];
 
 #[napi]
@@ -62,7 +62,7 @@ pub struct ConnectFour {
 /// equal.
 ///
 /// This macro assumes `cells` is an expression resolving to an indexable
-/// collection of [`Player`]. `cell` therefore must be a `usize`, and all
+/// collection of [`Cell`]. `cell` therefore must be a `usize`, and all
 /// `offset`s are assumed to be an `isize`.
 ///
 /// Note that in debug mode, this makes assertions of `O(1.5n)` time, but it
@@ -87,7 +87,7 @@ macro_rules! check_offsets {
 				if ($cell as isize + min < 0) || ($cell as isize + max >= BOARD_CELLS as isize) {
 					panic!("{} + [{}, {}] offsets fall outside of cell bounds [0, {}]", $cell, min, max, BOARD_CELLS)
 				}
-				assert_ne!($cells[$cell], Player::Unset);
+				assert_ne!($cells[$cell], Cell::Unset);
 			}
 
 			let ptr = $cells.as_ptr().add($cell);
@@ -128,15 +128,15 @@ macro_rules! gen_offset_array {
 
 /// Scores a window of 4 cells for `player`: open threes and twos count for
 /// whoever holds them, anything else is 0.
-fn evaluate_window(player: Player, window: &[Player]) -> i32 {
-	debug_assert_ne!(player, Player::Unset);
+fn evaluate_window(player: Cell, window: &[Cell]) -> i32 {
+	debug_assert_ne!(player, Cell::Unset);
 
 	let mut player_pieces = 0;
 	let mut empty_pieces = 0;
 	for &cell in window {
 		if cell == player {
 			player_pieces += 1;
-		} else if cell == Player::Unset {
+		} else if cell == Cell::Unset {
 			empty_pieces += 1;
 		}
 	}
@@ -154,7 +154,7 @@ impl ConnectFour {
 	fn new(cells: AiCells) -> Self {
 		let remaining: [u8; BOARD_WIDTH] = unsafe {
 			(0..BOARD_WIDTH)
-				.map(|x| (0..BOARD_HEIGHT).take_while(|y| cells[y * BOARD_WIDTH + x] == Player::Unset).count() as u8)
+				.map(|x| (0..BOARD_HEIGHT).take_while(|y| cells[y * BOARD_WIDTH + x] == Cell::Unset).count() as u8)
 				.collect::<Vec<_>>()
 				.try_into()
 				.unwrap_unchecked()
@@ -243,7 +243,7 @@ impl ConnectFour {
 
 	fn status(&self, last_cell_offset: usize) -> bool {
 		debug_assert!(last_cell_offset < BOARD_CELLS);
-		debug_assert!(self.cells[last_cell_offset] != Player::Unset);
+		debug_assert!(self.cells[last_cell_offset] != Cell::Unset);
 
 		self.status_vertical(last_cell_offset)
 			|| self.status_horizontal(last_cell_offset)
@@ -263,10 +263,10 @@ impl ConnectFour {
 		((self.remaining[column] as usize - 1) * BOARD_WIDTH) + column
 	}
 
-	fn add(&mut self, column: usize, offset: usize, player: Player) {
+	fn add(&mut self, column: usize, offset: usize, player: Cell) {
 		debug_assert!(self.available(column));
 		debug_assert!(offset < BOARD_CELLS);
-		debug_assert!(self.cells[offset] == Player::Unset);
+		debug_assert!(self.cells[offset] == Cell::Unset);
 
 		self.remaining[column] -= 1;
 		self.cells[offset] = player;
@@ -277,18 +277,18 @@ impl ConnectFour {
 		debug_assert!(column < BOARD_WIDTH);
 		debug_assert!(self.remaining[column] != BOARD_HEIGHT as u8);
 		debug_assert!(offset < BOARD_CELLS);
-		debug_assert!(self.cells[offset] != Player::Unset);
+		debug_assert!(self.cells[offset] != Cell::Unset);
 
 		self.remaining[column] += 1;
-		self.cells[offset] = Player::Unset;
+		self.cells[offset] = Cell::Unset;
 		self.empty += 1;
 	}
 
 	#[inline(always)]
-	fn sum_windows(&self, player: Player, index: usize, offsets: &[usize], amount: usize) -> i32 {
+	fn sum_windows(&self, player: Cell, index: usize, offsets: &[usize], amount: usize) -> i32 {
 		debug_assert!(amount <= offsets.len());
 
-		let mut line = [Player::Unset; BOARD_WIDTH];
+		let mut line = [Cell::Unset; BOARD_WIDTH];
 		for x in 0..amount {
 			line[x] = unsafe { *self.cells.get_unchecked(index + offsets[x]) };
 		}
@@ -296,7 +296,7 @@ impl ConnectFour {
 		line[..amount].windows(4).map(|window| evaluate_window(player, window)).sum()
 	}
 
-	fn score_position_center_column(&self, player: Player) -> i32 {
+	fn score_position_center_column(&self, player: Cell) -> i32 {
 		const OFFSETS: [usize; BOARD_HEIGHT] = gen_offset_array!(BOARD_WIDTH, 3);
 
 		let mut score = 0;
@@ -309,7 +309,7 @@ impl ConnectFour {
 		score
 	}
 
-	fn score_position_horizontal(&self, player: Player) -> i32 {
+	fn score_position_horizontal(&self, player: Cell) -> i32 {
 		const POSITIONS: [usize; BOARD_HEIGHT] = gen_offset_array!(BOARD_WIDTH, 0);
 		const OFFSETS: [usize; BOARD_WIDTH] = [0, 1, 2, 3, 4, 5, 6];
 
@@ -321,7 +321,7 @@ impl ConnectFour {
 		score
 	}
 
-	fn score_position_vertical(&self, player: Player) -> i32 {
+	fn score_position_vertical(&self, player: Cell) -> i32 {
 		const OFFSETS: [usize; BOARD_HEIGHT] = gen_offset_array!(BOARD_WIDTH, 0);
 
 		let mut score = 0;
@@ -332,7 +332,7 @@ impl ConnectFour {
 		score
 	}
 
-	fn score_position_diagonal_tl(&self, player: Player) -> i32 {
+	fn score_position_diagonal_tl(&self, player: Cell) -> i32 {
 		const OFFSETS: [usize; BOARD_HEIGHT] = gen_offset_array!(BOARD_WIDTH + 1, 0);
 
 		let mut score = 0;
@@ -376,7 +376,7 @@ impl ConnectFour {
 		score
 	}
 
-	fn score_position_diagonal_tr(&self, player: Player) -> i32 {
+	fn score_position_diagonal_tr(&self, player: Cell) -> i32 {
 		const OFFSETS: [usize; BOARD_HEIGHT] = gen_offset_array!(BOARD_WIDTH - 1, 0);
 		let mut score = 0;
 
@@ -416,7 +416,7 @@ impl ConnectFour {
 		score
 	}
 
-	fn score_position(&self, player: Player) -> i32 {
+	fn score_position(&self, player: Cell) -> i32 {
 		self.score_position_center_column(player)
 			+ self.score_position_horizontal(player)
 			+ self.score_position_vertical(player)
@@ -424,7 +424,7 @@ impl ConnectFour {
 			+ self.score_position_diagonal_tr(player)
 	}
 
-	/// Minimum is `Player::Human`
+	/// Minimum is `Cell::Human`
 	fn min(&mut self, last_cell_offset: usize, remaining: u8, alpha: i32, beta: i32) -> i32 {
 		if self.status(last_cell_offset) {
 			return OUTCOME_MACHINE_WINS;
@@ -435,7 +435,7 @@ impl ConnectFour {
 		}
 
 		if remaining == 0 {
-			return self.score_position(Player::Machine);
+			return self.score_position(Cell::Machine);
 		}
 
 		// Possible values for min_v are:
@@ -456,7 +456,7 @@ impl ConnectFour {
 
 			// On the empty field player Human makes a move and calls Max
 			// That's one branch of the game tree:
-			self.add(c, offset, Player::Human);
+			self.add(c, offset, Cell::Human);
 
 			let m = self.max(offset, remaining - 1, alpha, local_beta);
 
@@ -477,7 +477,7 @@ impl ConnectFour {
 		min_v
 	}
 
-	/// Maximum is `Player::Machine`
+	/// Maximum is `Cell::Machine`
 	fn max(&mut self, last_cell_offset: usize, remaining: u8, alpha: i32, beta: i32) -> i32 {
 		if self.status(last_cell_offset) {
 			return OUTCOME_HUMAN_WINS;
@@ -488,7 +488,7 @@ impl ConnectFour {
 		}
 
 		if remaining == 0 {
-			return self.score_position(Player::Machine);
+			return self.score_position(Cell::Machine);
 		}
 
 		// Possible values for max_v are:
@@ -509,7 +509,7 @@ impl ConnectFour {
 
 			// On the empty field player Machine makes a move and calls Min
 			// That's one branch of the game tree:
-			self.add(c, offset, Player::Machine);
+			self.add(c, offset, Cell::Machine);
 
 			let m = self.min(offset, remaining - 1, local_alpha, beta);
 
@@ -549,7 +549,7 @@ impl ConnectFour {
 
 			// On the empty field player Machine makes a move and calls Min
 			// That's one branch of the game tree:
-			self.add(c, offset, Player::Machine);
+			self.add(c, offset, Cell::Machine);
 
 			let points = self.min(offset, remaining - 1, DEFAULT_ALPHA, DEFAULT_BETA);
 
@@ -602,15 +602,15 @@ impl ConnectFour {
 				return Err(Error::from_reason("data must have exactly 42 numbers"));
 			}
 
-			let mut cells: AiCells = [Player::Unset; BOARD_CELLS];
+			let mut cells: AiCells = [Cell::Unset; BOARD_CELLS];
 			for i in 0..BOARD_CELLS {
-				cells[i] = Player::try_from(input[i]).map_err(Error::from_reason)?;
+				cells[i] = Cell::try_from(input[i]).map_err(Error::from_reason)?;
 			}
 
 			Ok(ConnectFour::new(cells))
 		} else {
 			Ok(Self {
-				cells: [Player::Unset; BOARD_CELLS],
+				cells: [Cell::Unset; BOARD_CELLS],
 				remaining: [BOARD_HEIGHT as u8; BOARD_WIDTH],
 				empty: BOARD_CELLS as u8,
 			})
@@ -633,7 +633,7 @@ impl ConnectFour {
 	}
 
 	#[napi(js_name = "add")]
-	pub fn js_add(&mut self, column: i32, player: Player) -> Result<bool> {
+	pub fn js_add(&mut self, column: i32, player: Cell) -> Result<bool> {
 		let c = isize_to_usize!(column, BOARD_WIDTH)?;
 		napi_assert!(self.remaining[c] > 0);
 
@@ -655,7 +655,7 @@ mod tests {
 
 	#[test]
 	fn test_compare_same() {
-		assert!(many_eq!(Player::Human, Player::Human, Player::Human, Player::Human));
+		assert!(many_eq!(Cell::Human, Cell::Human, Cell::Human, Cell::Human));
 	}
 
 	macro_rules! compare_different {
@@ -671,17 +671,17 @@ mod tests {
 	}
 
 	compare_different! {
-		test_compare_one_a_different: (Player::Machine, Player::Human, Player::Human, Player::Human),
-		test_compare_one_b_different: (Player::Human, Player::Machine, Player::Human, Player::Human),
-		test_compare_one_c_different: (Player::Human, Player::Human, Player::Machine, Player::Human),
-		test_compare_one_d_different: (Player::Human, Player::Human, Player::Human, Player::Machine),
+		test_compare_one_a_different: (Cell::Machine, Cell::Human, Cell::Human, Cell::Human),
+		test_compare_one_b_different: (Cell::Human, Cell::Machine, Cell::Human, Cell::Human),
+		test_compare_one_c_different: (Cell::Human, Cell::Human, Cell::Machine, Cell::Human),
+		test_compare_one_d_different: (Cell::Human, Cell::Human, Cell::Human, Cell::Machine),
 	}
 
 	macro_rules! create_cells {
-		() => ([Player::Unset; 42]);
+		() => ([Cell::Unset; 42]);
 		($($index:expr $(, $tail:expr)*)*) => ($({
 			let mut tmp = create_cells!($($tail),*);
-			tmp[$index] = Player::Human;
+			tmp[$index] = Cell::Human;
 			tmp
 		})*);
 	}
@@ -1100,7 +1100,7 @@ mod tests {
 				#[should_panic]
 				fn $name() {
 					let mut board = ConnectFour::new($cells);
-					board.add($column, $offset, Player::Human);
+					board.add($column, $offset, Cell::Human);
 				}
 			)*);
 		}
@@ -1119,9 +1119,9 @@ mod tests {
 				#[test]
 				fn $name() {
 					let mut board = ConnectFour::new($cells);
-					board.add(0, $offset, Player::Human);
+					board.add(0, $offset, Cell::Human);
 
-					assert_eq!(board.cells[$offset], Player::Human);
+					assert_eq!(board.cells[$offset], Cell::Human);
 				}
 			)*
 			}
@@ -1165,7 +1165,7 @@ mod tests {
 					let mut board = ConnectFour::new($cells);
 					board.remove(0, $offset);
 
-					assert_eq!(board.cells[$offset], Player::Unset);
+					assert_eq!(board.cells[$offset], Cell::Unset);
 				}
 			)*);
 		}
@@ -1185,7 +1185,7 @@ mod tests {
 			#[test]
 			fn $name() {
 				let board = ConnectFour::new($cells);
-				let score = board.$score(Player::Human);
+				let score = board.$score(Cell::Human);
 				assert_eq!(score, $outcome);
 			}
 		)*);
@@ -1378,10 +1378,10 @@ mod tests {
 	fn create_board(human: &[usize], machine: &[usize]) -> AiCells {
 		let mut cells = create_cells!();
 		for &i in human {
-			cells[i] = Player::Human;
+			cells[i] = Cell::Human;
 		}
 		for &i in machine {
-			cells[i] = Player::Machine;
+			cells[i] = Cell::Machine;
 		}
 		cells
 	}
@@ -1398,7 +1398,7 @@ mod tests {
 		let mut cells = create_cells!();
 		for (i, cell) in cells.iter_mut().enumerate() {
 			let (row, column) = (i / BOARD_WIDTH, i % BOARD_WIDTH);
-			*cell = if (column / 2 + row) % 2 == 0 { Player::Human } else { Player::Machine };
+			*cell = if (column / 2 + row) % 2 == 0 { Cell::Human } else { Cell::Machine };
 		}
 		cells
 	}
@@ -1499,7 +1499,7 @@ mod tests {
 		#[test]
 		fn test_last_move() {
 			let mut cells = draw_board();
-			cells[0] = Player::Unset;
+			cells[0] = Cell::Unset;
 
 			let mut board = ConnectFour::new(cells);
 			assert_eq!(board.get_best_move(5), 0);

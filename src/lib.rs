@@ -8,30 +8,30 @@ mod games {
 	pub mod tic_tac_toe;
 }
 
-#[napi]
+#[napi(js_name = "Player")]
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Player {
+pub enum Cell {
 	Unset,
 	Human,
 	Machine,
 }
 
-impl From<Player> for u8 {
-	fn from(value: Player) -> Self {
+impl From<Cell> for u8 {
+	fn from(value: Cell) -> Self {
 		unsafe { std::mem::transmute_copy(&value) }
 	}
 }
 
-impl TryFrom<u8> for Player {
+impl TryFrom<u8> for Cell {
 	type Error = &'static str;
 
 	fn try_from(value: u8) -> Result<Self, Self::Error> {
 		match value {
-			0 => Ok(Player::Unset),
-			1 => Ok(Player::Human),
-			2 => Ok(Player::Machine),
-			_ => Err("Player only accepts 0, 1, or 2!"),
+			0 => Ok(Cell::Unset),
+			1 => Ok(Cell::Human),
+			2 => Ok(Cell::Machine),
+			_ => Err("Cell only accepts 0, 1, or 2!"),
 		}
 	}
 }
