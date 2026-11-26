@@ -12,13 +12,62 @@
 
 ## Description
 
-For a long time we have had games that the users of [Skyra] could play. These games however have always been limited to be played against other users as we had no good way for [Skyra] to be make moves, that would not also make the game way too easy for the users to win. To solve this problem we have made @skyra/ai, an advanced gaming AI for games in [Skyra] making her a serious opponent that will give you a run for your shinies. We have opted to use C++ alongside node-addon-api for this project as it grants us the best performance and memory management for the AI.
+For a long time we have had games that the users of [Skyra] could play. These games however have always been limited to be played against other users as we had no good way for [Skyra] to be make moves, that would not also make the game way too easy for the users to win. To solve this problem we have made @skyra/ai, an advanced gaming AI for games in [Skyra] making her a serious opponent that will give you a run for your shinies. The AI is written in Rust and loaded through [napi-rs], with prebuilt binaries for every supported platform.
 
 ## Installation
 
 ```sh
 yarn add @skyra/ai
 ```
+
+## Usage
+
+```typescript
+import { ConnectFour } from '@skyra/ai';
+
+const game = new ConnectFour();
+game.add(3, 'human'); // 'continue'
+
+const column = game.getBestMove(5); // the machine's best column, or null once the game is over
+if (column !== null && game.add(column, 'machine') === 'win') {
+	// the machine won
+}
+```
+
+`TicTacToe` has the same shape, with cells 0-8 instead of columns 0-6.
+
+| Member                                              | Description                                                                                                                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new ConnectFour(board?)` / `new TicTacToe(board?)` | Starts from an empty board, or from a `Uint8Array` of 42 / 9 cells, row by row from the top (`board[column + row * width]`): 0 is empty, 1 the human, 2 the machine. |
+| `board`                                             | The board in the constructor's format, to store and restore a game.                                                                                                  |
+| `status`                                            | `'win'`, `'draw'` or `'continue'`.                                                                                                                                   |
+| `available(index)`                                  | Whether a column has room / a cell is empty.                                                                                                                         |
+| `add(index, player)`                                | Plays for `'human'` or `'machine'` and returns the new `status`.                                                                                                     |
+| `getBestMove(depth = 5)`                            | The machine's best move, searching `depth` plies (clamped to 1 and the board size), or `null` once the game is over.                                                 |
+
+`getBestMove` runs on the calling thread. Connect Four at depth 7 takes about 10 ms on average and up to 30 ms on a Ryzen 9 3900X; each extra ply costs roughly 4 times as much.
+
+### Errors
+
+Illegal input throws an `Error` whose `code` is an `ErrorCode`:
+
+| Code                | Thrown when                                                     |
+| ------------------- | --------------------------------------------------------------- |
+| `ERR_INVALID_BOARD` | The board has the wrong length or a value other than 0, 1 or 2. |
+| `ERR_OUT_OF_RANGE`  | The column or cell is outside the board.                        |
+| `ERR_OCCUPIED`      | The column is full or the cell is taken.                        |
+| `ERR_GAME_OVER`     | `add` is called after a win or a draw.                          |
+
+### Migrating from 2.x
+
+| 2.x                                                      | 3.x                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------- |
+| `Player.Human`, `Player.Machine`                         | `'human'`, `'machine'`                               |
+| `add()` returns `true` on a win                          | `add()` returns `'win'`, `'draw'` or `'continue'`    |
+| `finished` (board full)                                  | `status`                                             |
+| `getBestMove()` returns `INVALID_INDEX` (255)            | `getBestMove()` returns `null`                       |
+| `getBestMove(depth)` searches `depth + 1` plies          | `getBestMove(depth)` searches `depth` plies          |
+| Errors have no code; `TicTacToe.add` rejects empty cells | Errors carry an `ErrorCode`; legal moves never throw |
 
 ## Buy us some doughnuts
 
@@ -47,6 +96,7 @@ Thank you to all the people who already contributed to Skyra Project!
 
 [contributing]: https://github.com/skyra-project/.github/blob/main/.github/CONTRIBUTING.md
 [skyra]: https://github.com/skyra-project/ai
+[napi-rs]: https://napi.rs
 [patreonimage]: https://cdn.skyra.pw/gh-assets/patreon.png
 [paypalimage]: https://cdn.skyra.pw/gh-assets/paypal.png
 [bitcoinimage]: https://cdn.skyra.pw/gh-assets/bitcoin.png
