@@ -70,6 +70,18 @@ describe('ConnectFour', () => {
 		expect(game.getBestMove(7)).toBe(2);
 	});
 
+	test('searches off the event loop', async () => {
+		const game = new ConnectFour(board('. . . . . . .'.repeat(5), 'H . . . . . .'));
+		const pending = game.getBestMoveAsync(8);
+		expect(game.status).toBe('continue');
+		expect(() => game.add(6, 'human')).toThrow();
+		await expect(pending).resolves.toBe(game.getBestMove(8));
+		expect(game.add(6, 'human')).toBe('continue');
+
+		const won = new ConnectFour(board('. . . . . . .'.repeat(5), 'H H H H . . .'));
+		await expect(won.getBestMoveAsync()).resolves.toBeNull();
+	});
+
 	test('clamps the depth', () => {
 		const game = new ConnectFour(board('. . . . . . .'.repeat(5), 'H . . . . . .'));
 		expect(game.getBestMove(-5)).toBe(game.getBestMove(1));
@@ -97,9 +109,10 @@ describe('TicTacToe', () => {
 		expect(new TicTacToe().getBestMove()).toBe(4);
 	});
 
-	test('defends a corner opening at the default depth', () => {
+	test('defends a corner opening at the default depth', async () => {
 		const game = new TicTacToe(board('H . .', '. . .', '. . .'));
 		expect(game.getBestMove()).toBe(4);
+		await expect(game.getBestMoveAsync()).resolves.toBe(4);
 	});
 
 	test('takes a win', () => {

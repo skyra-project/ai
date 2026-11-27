@@ -1,6 +1,9 @@
 use std::cmp;
 
-use napi::{bindgen_prelude::Uint8Array, Error};
+use napi::{
+	bindgen_prelude::{AsyncTask, Uint8Array},
+	Env, Error, Task,
+};
 
 use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Outcome, Player, Result};
 
@@ -17,6 +20,7 @@ const OUTCOME_DRAW: i8 = 0;
 pub type AiCells = [Cell; BOARD_CELLS];
 
 #[napi]
+#[derive(Clone)]
 pub struct TicTacToe {
 	cells: AiCells,
 	empty: u8,
@@ -253,6 +257,14 @@ impl TicTacToe {
 			self.max_top(cmp::min(self.empty, maximum_depth))
 		}
 	}
+
+	fn best_move(&mut self, depth: Option<i32>) -> Option<u32> {
+		if self.outcome != Outcome::Continue {
+			return None;
+		}
+
+		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|cell| cell as u32)
+	}
 }
 
 #[napi]
@@ -318,12 +330,34 @@ impl TicTacToe {
 	/// The machine's best cell, searching `depth` plies (default 9, the whole
 	/// game, clamped to 1-9), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
-	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
-		if self.outcome != Outcome::Continue {
-			return None;
-		}
+	pub fn js_get_best_move(&self, depth: Option<i32>) -> Option<u32> {
+		self.clone().best_move(depth)
+	}
 
-		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|cell| cell as u32)
+	/// `getBestMove` on the libuv thread pool, for searches too slow to run on
+	/// the event loop. `add` throws until the promise settles.
+	#[napi(js_name = "getBestMoveAsync", ts_return_type = "Promise<number | null>")]
+	pub fn js_get_best_move_async(&self, depth: Option<i32>) -> AsyncTask<TicTacToeBestMove> {
+		AsyncTask::new(TicTacToeBestMove { board: self.clone(), depth })
+	}
+}
+
+pub struct TicTacToeBestMove {
+	board: TicTacToe,
+	depth: Option<i32>,
+}
+
+#[napi]
+impl Task for TicTacToeBestMove {
+	type Output = Option<u32>;
+	type JsValue = Option<u32>;
+
+	fn compute(&mut self) -> napi::Result<Self::Output> {
+		Ok(self.board.best_move(self.depth))
+	}
+
+	fn resolve(&mut self, _: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+		Ok(output)
 	}
 }
 

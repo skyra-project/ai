@@ -44,8 +44,9 @@ if (column !== null && game.add(column, 'machine') === 'win') {
 | `available(index)`                                  | Whether a column has room / a cell is empty.                                                                                                                         |
 | `add(index, player)`                                | Plays for `'human'` or `'machine'` and returns the new `status`.                                                                                                     |
 | `getBestMove(depth?)`                               | The machine's best move, searching `depth` plies (default 6 for Connect Four, 9 for Tic-Tac-Toe; clamped to 1 and the board size), or `null` once the game is over.  |
+| `getBestMoveAsync(depth?)`                          | `getBestMove` on the libuv thread pool. `add` throws until the promise settles.                                                                                      |
 
-`getBestMove` runs on the calling thread. Connect Four at depth 7 takes about 10 ms on average and up to 30 ms on a Ryzen 9 3900X; each extra ply costs roughly 4 times as much.
+`getBestMove` blocks the calling thread. On a Ryzen 9 3900X, Connect Four takes about 10 ms at depth 7 (up to 30 ms) and 40 ms at depth 8 (up to 240 ms); each extra ply costs roughly 4 times as much. Use `getBestMoveAsync` for anything deeper than 6 in a server.
 
 ### Errors
 
@@ -67,6 +68,7 @@ Illegal input throws an `Error` whose `code` is an `ErrorCode`:
 | `finished` (board full)                                  | `status`                                             |
 | `getBestMove()` returns `INVALID_INDEX` (255)            | `getBestMove()` returns `null`                       |
 | `getBestMove(depth)` searches `depth + 1` plies          | `getBestMove(depth)` searches `depth` plies          |
+| Skyra v6 difficulties 3, 5, 7                            | depths 4, 6, 8 for the same moves                    |
 | Errors have no code; `TicTacToe.add` rejects empty cells | Errors carry an `ErrorCode`; legal moves never throw |
 
 ## Buy us some doughnuts

@@ -1,6 +1,9 @@
 use std::cmp;
 
-use napi::{bindgen_prelude::Uint8Array, Error};
+use napi::{
+	bindgen_prelude::{AsyncTask, Uint8Array},
+	Env, Error, Task,
+};
 
 use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Outcome, Player, Result};
 
@@ -54,6 +57,7 @@ pub type AiCells = [Cell; BOARD_CELLS];
 pub type AiRemaining = [u8; BOARD_WIDTH];
 
 #[napi]
+#[derive(Clone)]
 pub struct ConnectFour {
 	cells: AiCells,
 	remaining: AiRemaining,
@@ -601,6 +605,14 @@ impl ConnectFour {
 			self.max_top(cmp::min(self.empty, maximum_depth))
 		}
 	}
+
+	fn best_move(&mut self, depth: Option<i32>) -> Option<u32> {
+		if self.outcome != Outcome::Continue {
+			return None;
+		}
+
+		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|column| column as u32)
+	}
 }
 
 #[napi]
@@ -667,12 +679,34 @@ impl ConnectFour {
 	/// The machine's best column, searching `depth` plies (default 6, clamped
 	/// to 1-42), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
-	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
-		if self.outcome != Outcome::Continue {
-			return None;
-		}
+	pub fn js_get_best_move(&self, depth: Option<i32>) -> Option<u32> {
+		self.clone().best_move(depth)
+	}
 
-		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|column| column as u32)
+	/// `getBestMove` on the libuv thread pool, for searches too slow to run on
+	/// the event loop. `add` throws until the promise settles.
+	#[napi(js_name = "getBestMoveAsync", ts_return_type = "Promise<number | null>")]
+	pub fn js_get_best_move_async(&self, depth: Option<i32>) -> AsyncTask<ConnectFourBestMove> {
+		AsyncTask::new(ConnectFourBestMove { board: self.clone(), depth })
+	}
+}
+
+pub struct ConnectFourBestMove {
+	board: ConnectFour,
+	depth: Option<i32>,
+}
+
+#[napi]
+impl Task for ConnectFourBestMove {
+	type Output = Option<u32>;
+	type JsValue = Option<u32>;
+
+	fn compute(&mut self) -> napi::Result<Self::Output> {
+		Ok(self.board.best_move(self.depth))
+	}
+
+	fn resolve(&mut self, _: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+		Ok(output)
 	}
 }
 

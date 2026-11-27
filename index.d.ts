@@ -40,6 +40,11 @@ export declare class ConnectFour {
 	 * to 1-42), or `null` once the game is over.
 	 */
 	getBestMove(depth?: number | undefined | null): number | null;
+	/**
+	 * `getBestMove` on the libuv thread pool, for searches too slow to run on
+	 * the event loop. `add` throws until the promise settles.
+	 */
+	getBestMoveAsync(depth?: number | undefined | null): Promise<number | null>;
 }
 
 export declare class TicTacToe {
@@ -73,6 +78,11 @@ export declare class TicTacToe {
 	 * game, clamped to 1-9), or `null` once the game is over.
 	 */
 	getBestMove(depth?: number | undefined | null): number | null;
+	/**
+	 * `getBestMove` on the libuv thread pool, for searches too slow to run on
+	 * the event loop. `add` throws until the promise settles.
+	 */
+	getBestMoveAsync(depth?: number | undefined | null): Promise<number | null>;
 }
 
 /** The `code` of every error thrown by the games. */
