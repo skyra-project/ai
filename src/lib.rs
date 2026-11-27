@@ -89,8 +89,6 @@ impl AsRef<str> for ErrorCode {
 
 pub type Result<T> = napi::Result<T, ErrorCode>;
 
-pub const DEFAULT_DEPTH: i32 = 5;
-
 pub fn parse_board<const N: usize>(board: &[u8]) -> Result<[Cell; N]> {
 	if board.len() != N {
 		return Err(Error::new(ErrorCode::InvalidBoard, format!("board must have exactly {N} cells")));
@@ -113,8 +111,8 @@ pub fn parse_index(name: &str, value: i32, length: usize) -> Result<usize> {
 }
 
 /// Clamps a search depth to `1..=cells`.
-pub fn clamp_depth(depth: Option<i32>, cells: usize) -> u8 {
-	depth.unwrap_or(DEFAULT_DEPTH).clamp(1, cells as i32) as u8
+pub fn clamp_depth(depth: Option<i32>, default: i32, cells: usize) -> u8 {
+	depth.unwrap_or(default).clamp(1, cells as i32) as u8
 }
 
 #[macro_export]

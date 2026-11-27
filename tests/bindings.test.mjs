@@ -97,6 +97,11 @@ describe('TicTacToe', () => {
 		expect(new TicTacToe().getBestMove()).toBe(4);
 	});
 
+	test('defends a corner opening at the default depth', () => {
+		const game = new TicTacToe(board('H . .', '. . .', '. . .'));
+		expect(game.getBestMove()).toBe(4);
+	});
+
 	test('takes a win', () => {
 		const game = new TicTacToe(board('H H M', '. H M', '. . .'));
 		expect(game.getBestMove(9)).toBe(8);

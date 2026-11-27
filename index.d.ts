@@ -69,8 +69,8 @@ export declare class TicTacToe {
 	 */
 	add(cell: number, player: Player): Outcome;
 	/**
-	 * The machine's best cell, searching `depth` plies (default 5, clamped to
-	 * 1-9), or `null` once the game is over.
+	 * The machine's best cell, searching `depth` plies (default 9, the whole
+	 * game, clamped to 1-9), or `null` once the game is over.
 	 */
 	getBestMove(depth?: number | undefined | null): number | null;
 }

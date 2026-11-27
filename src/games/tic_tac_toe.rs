@@ -7,6 +7,8 @@ use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Out
 pub const BOARD_WIDTH: usize = 3;
 pub const BOARD_HEIGHT: usize = 3;
 pub const BOARD_CELLS: usize = BOARD_WIDTH * BOARD_HEIGHT;
+/// Searches the whole game: any lower depth can lose.
+pub const DEFAULT_DEPTH: i32 = 9;
 
 const OUTCOME_HUMAN_WINS: i8 = -20;
 const OUTCOME_MACHINE_WINS: i8 = 20;
@@ -313,15 +315,15 @@ impl TicTacToe {
 		Ok(self.outcome)
 	}
 
-	/// The machine's best cell, searching `depth` plies (default 5, clamped to
-	/// 1-9), or `null` once the game is over.
+	/// The machine's best cell, searching `depth` plies (default 9, the whole
+	/// game, clamped to 1-9), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
 	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
 		if self.outcome != Outcome::Continue {
 			return None;
 		}
 
-		self.get_best_move(clamp_depth(depth, BOARD_CELLS)).map(|cell| cell as u32)
+		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|cell| cell as u32)
 	}
 }
 
@@ -543,7 +545,8 @@ mod tests {
 		}
 
 		/// Plays every human move from this position, answering each with the
-		/// machine's best move, and asserts the human never wins.
+		/// machine's best move at the default depth, and asserts the human never
+		/// wins.
 		fn play_human(board: &mut TicTacToe) {
 			for cell in 0..BOARD_CELLS {
 				if !board.available(cell) {
@@ -553,7 +556,7 @@ mod tests {
 				board.add(cell, Cell::Human);
 				assert!(!board.status(cell), "human won: {:?}", board.cells);
 				if board.empty > 0 {
-					let reply = board.get_best_move(9).expect("no reply");
+					let reply = board.get_best_move(DEFAULT_DEPTH as u8).expect("no reply");
 
 					board.add(reply, Cell::Machine);
 					if !board.status(reply) {
@@ -573,7 +576,7 @@ mod tests {
 		#[test]
 		fn test_never_loses_machine_first() {
 			let mut board = TicTacToe::new(create_cells!());
-			let first = board.get_best_move(9).unwrap();
+			let first = board.get_best_move(DEFAULT_DEPTH as u8).unwrap();
 			board.add(first, Cell::Machine);
 			play_human(&mut board);
 		}

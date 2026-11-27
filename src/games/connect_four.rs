@@ -7,6 +7,7 @@ use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Out
 pub const BOARD_WIDTH: usize = 7;
 pub const BOARD_HEIGHT: usize = 6;
 pub const BOARD_CELLS: usize = BOARD_WIDTH * BOARD_HEIGHT;
+pub const DEFAULT_DEPTH: i32 = 5;
 
 const OUTCOME_HUMAN_WINS: i32 = -999_999_999;
 const OUTCOME_MACHINE_WINS: i32 = 999_999_999;
@@ -670,7 +671,7 @@ impl ConnectFour {
 			return None;
 		}
 
-		self.get_best_move(clamp_depth(depth, BOARD_CELLS)).map(|column| column as u32)
+		self.get_best_move(clamp_depth(depth, DEFAULT_DEPTH, BOARD_CELLS)).map(|column| column as u32)
 	}
 }
 
