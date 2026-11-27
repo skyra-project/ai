@@ -28,7 +28,7 @@ import { ConnectFour } from '@skyra/ai';
 const game = new ConnectFour();
 game.add(3, 'human'); // 'continue'
 
-const column = game.getBestMove(5); // the machine's best column, or null once the game is over
+const column = game.getBestMove(); // the machine's best column, or null once the game is over
 if (column !== null && game.add(column, 'machine') === 'win') {
 	// the machine won
 }
@@ -43,7 +43,7 @@ if (column !== null && game.add(column, 'machine') === 'win') {
 | `status`                                            | `'win'`, `'draw'` or `'continue'`.                                                                                                                                   |
 | `available(index)`                                  | Whether a column has room / a cell is empty.                                                                                                                         |
 | `add(index, player)`                                | Plays for `'human'` or `'machine'` and returns the new `status`.                                                                                                     |
-| `getBestMove(depth?)`                               | The machine's best move, searching `depth` plies (default 5 for Connect Four, 9 for Tic-Tac-Toe; clamped to 1 and the board size), or `null` once the game is over.  |
+| `getBestMove(depth?)`                               | The machine's best move, searching `depth` plies (default 6 for Connect Four, 9 for Tic-Tac-Toe; clamped to 1 and the board size), or `null` once the game is over.  |
 
 `getBestMove` runs on the calling thread. Connect Four at depth 7 takes about 10 ms on average and up to 30 ms on a Ryzen 9 3900X; each extra ply costs roughly 4 times as much.
 

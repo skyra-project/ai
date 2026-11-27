@@ -36,7 +36,7 @@ export declare class ConnectFour {
 	 */
 	add(column: number, player: Player): Outcome;
 	/**
-	 * The machine's best column, searching `depth` plies (default 5, clamped
+	 * The machine's best column, searching `depth` plies (default 6, clamped
 	 * to 1-42), or `null` once the game is over.
 	 */
 	getBestMove(depth?: number | undefined | null): number | null;

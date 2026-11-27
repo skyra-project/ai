@@ -7,7 +7,8 @@ use crate::{clamp_depth, many_eq, parse_board, parse_index, Cell, ErrorCode, Out
 pub const BOARD_WIDTH: usize = 7;
 pub const BOARD_HEIGHT: usize = 6;
 pub const BOARD_CELLS: usize = BOARD_WIDTH * BOARD_HEIGHT;
-pub const DEFAULT_DEPTH: i32 = 5;
+/// Matches the 6 plies the 2.x default of 5 searched.
+pub const DEFAULT_DEPTH: i32 = 6;
 
 const OUTCOME_HUMAN_WINS: i32 = -999_999_999;
 const OUTCOME_MACHINE_WINS: i32 = 999_999_999;
@@ -663,7 +664,7 @@ impl ConnectFour {
 		Ok(self.outcome)
 	}
 
-	/// The machine's best column, searching `depth` plies (default 5, clamped
+	/// The machine's best column, searching `depth` plies (default 6, clamped
 	/// to 1-42), or `null` once the game is over.
 	#[napi(js_name = "getBestMove")]
 	pub fn js_get_best_move(&mut self, depth: Option<i32>) -> Option<u32> {
