@@ -86,7 +86,7 @@ jobs:
           - host: windows-latest
             target: aarch64-pc-windows-msvc
             build: yarn build --target aarch64-pc-windows-msvc
-    name: ${{ matrix.settings.target }} - node@18
+    name: ${{ matrix.settings.target }} - node@24
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v6
@@ -146,8 +146,8 @@ jobs:
           - host: macos-latest
             target: aarch64-apple-darwin
         node:
-          - '18'
-          - '20'
+          - '24'
+          - '26'
     runs-on: ${{ matrix.settings.host }}
     steps:
       - uses: actions/checkout@v6
@@ -177,8 +177,8 @@ jobs:
       fail-fast: false
       matrix:
         node:
-          - '18'
-          - '20'
+          - '24'
+          - '26'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -207,8 +207,8 @@ jobs:
       fail-fast: false
       matrix:
         node:
-          - '18'
-          - '20'
+          - '24'
+          - '26'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -239,8 +239,8 @@ jobs:
       fail-fast: false
       matrix:
         node:
-          - '18'
-          - '20'
+          - '24'
+          - '26'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -272,9 +272,15 @@ jobs:
             yarn test
             ls -la
   test-linux-aarch64-musl-binding:
-    name: Test bindings on aarch64-unknown-linux-musl - node@lts
+    name: Test bindings on aarch64-unknown-linux-musl - node@${{ matrix.node }}
     needs:
       - build
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - '24'
+          - '26'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -299,7 +305,7 @@ jobs:
       - name: Setup and run tests
         uses: addnab/docker-run-action@v3
         with:
-          image: node:lts-alpine
+          image: node:${{ matrix.node }}-alpine
           options: '--platform linux/arm64 -v ${{ github.workspace }}:/build -w /build'
           run: |
             set -e
