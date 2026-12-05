@@ -1,47 +1,119 @@
 #![deny(clippy::all)]
-#![feature(portable_simd)]
-#![feature(iter_map_windows)]
 
 #[macro_use]
 extern crate napi_derive;
+
+use napi::Error;
 
 mod games {
 	pub mod connect_four;
 	pub mod tic_tac_toe;
 }
 
-#[napi]
 #[repr(u8)]
-#[derive(Debug, PartialEq)]
-pub enum Player {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cell {
 	Unset,
 	Human,
 	Machine,
 }
 
-impl From<Player> for u8 {
-	fn from(value: Player) -> Self {
-		unsafe { std::mem::transmute_copy(&value) }
-	}
-}
+impl TryFrom<u8> for Cell {
+	type Error = ();
 
-impl TryFrom<u8> for Player {
-	type Error = &'static str;
-
-	fn try_from(value: u8) -> Result<Self, Self::Error> {
+	fn try_from(value: u8) -> std::result::Result<Self, Self::Error> {
 		match value {
-			0 => Ok(Player::Unset),
-			1 => Ok(Player::Human),
-			2 => Ok(Player::Machine),
-			_ => Err("Player only accepts 0, 1, or 2!"),
+			0 => Ok(Cell::Unset),
+			1 => Ok(Cell::Human),
+			2 => Ok(Cell::Machine),
+			_ => Err(()),
 		}
 	}
 }
 
-pub const U_INVALID_INDEX: usize = 255;
+/// A player who can make a move. On a board, `human` is stored as 1 and
+/// `machine` as 2.
+#[napi(string_enum = "lowercase")]
+#[derive(Debug, PartialEq)]
+pub enum Player {
+	Human,
+	Machine,
+}
 
-#[napi]
-pub const INVALID_INDEX: i64 = U_INVALID_INDEX as i64;
+impl From<Player> for Cell {
+	fn from(value: Player) -> Self {
+		match value {
+			Player::Human => Cell::Human,
+			Player::Machine => Cell::Machine,
+		}
+	}
+}
+
+/// The state of a game: someone has won, the board is full, or play goes on.
+#[napi(string_enum = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outcome {
+	Win,
+	Draw,
+	Continue,
+}
+
+/// The `code` of every error thrown by the games.
+#[napi(string_enum)]
+#[derive(Debug, PartialEq)]
+pub enum ErrorCode {
+	/// The board has the wrong length or holds a value other than 0, 1 or 2.
+	#[napi(value = "ERR_INVALID_BOARD")]
+	InvalidBoard,
+	/// The column or cell is outside the board.
+	#[napi(value = "ERR_OUT_OF_RANGE")]
+	OutOfRange,
+	/// The column is full or the cell is taken.
+	#[napi(value = "ERR_OCCUPIED")]
+	Occupied,
+	/// The game already has a winner or a full board.
+	#[napi(value = "ERR_GAME_OVER")]
+	GameOver,
+}
+
+impl AsRef<str> for ErrorCode {
+	fn as_ref(&self) -> &str {
+		match self {
+			ErrorCode::InvalidBoard => "ERR_INVALID_BOARD",
+			ErrorCode::OutOfRange => "ERR_OUT_OF_RANGE",
+			ErrorCode::Occupied => "ERR_OCCUPIED",
+			ErrorCode::GameOver => "ERR_GAME_OVER",
+		}
+	}
+}
+
+pub type Result<T> = napi::Result<T, ErrorCode>;
+
+pub fn parse_board<const N: usize>(board: &[u8]) -> Result<[Cell; N]> {
+	if board.len() != N {
+		return Err(Error::new(ErrorCode::InvalidBoard, format!("board must have exactly {N} cells")));
+	}
+
+	let mut cells = [Cell::Unset; N];
+	for (cell, &value) in cells.iter_mut().zip(board) {
+		*cell = Cell::try_from(value)
+			.map_err(|_| Error::new(ErrorCode::InvalidBoard, format!("{value} is not a cell, use 0, 1 or 2")))?;
+	}
+
+	Ok(cells)
+}
+
+pub fn parse_index(name: &str, value: i32, length: usize) -> Result<usize> {
+	usize::try_from(value)
+		.ok()
+		.filter(|&index| index < length)
+		.ok_or_else(|| Error::new(ErrorCode::OutOfRange, format!("{name} {value} is outside 0..{}", length - 1)))
+}
+
+/// Clamps a search depth to `1..=cells`.
+pub fn clamp_depth(depth: Option<i32>, default: i32, cells: usize) -> u8 {
+	depth.unwrap_or(default).clamp(1, cells as i32) as u8
+}
 
 #[macro_export]
 macro_rules! many_eq {
@@ -49,26 +121,4 @@ macro_rules! many_eq {
 		$x == $y && many_eq!($y $(,$rest)*)
 	};
 	($x:expr) => { true };
-}
-
-#[macro_export]
-macro_rules! isize_to_usize {
-	($input:expr, $max:expr) => {
-		(if $input < 0 {
-			Err(Error::from_reason(concat!(stringify!($input), " must be a positive number")))
-		} else if $input >= ($max as i32) {
-			Err(Error::from_reason(format!(concat!(stringify!($input), " must be lower than {}"), $max)))
-		} else {
-			Ok($input as usize)
-		})
-	};
-}
-
-#[macro_export]
-macro_rules! napi_assert {
-	($input:expr) => {
-		(if !$input {
-			return Err(Error::from_reason(concat!("The assertion [", stringify!($input), "] failed")));
-		})
-	};
 }

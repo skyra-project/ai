@@ -33,30 +33,29 @@
 		"format:toml": "taplo format",
 		"format:rs": "cargo fmt",
 		"lint": "eslint .",
-		"prepublishOnly": "napi prepublish -t npm",
+		"prepublishOnly": "napi pre-publish -t npm --gh-release",
 		"test": "vitest run",
 		"version": "napi version"
 	},
 	"napi": {
-		"name": "ai",
-		"triples": {
-			"defaults": true,
-			"additional": [
-				"x86_64-unknown-linux-musl",
-				"aarch64-unknown-linux-gnu",
-				"armv7-unknown-linux-gnueabihf",
-				"aarch64-apple-darwin",
-				"aarch64-linux-android",
-				"aarch64-unknown-linux-musl",
-				"aarch64-pc-windows-msvc",
-				"armv7-linux-androideabi"
-			]
-		}
+		"binaryName": "ai",
+		"targets": [
+			"x86_64-apple-darwin",
+			"x86_64-pc-windows-msvc",
+			"x86_64-unknown-linux-gnu",
+			"x86_64-unknown-linux-musl",
+			"aarch64-unknown-linux-gnu",
+			"aarch64-apple-darwin",
+			"aarch64-linux-android",
+			"aarch64-unknown-linux-musl",
+			"aarch64-pc-windows-msvc",
+			"armv7-linux-androideabi"
+		]
 	},
 	"devDependencies": {
 		"@commitlint/cli": "^20.1.0",
 		"@commitlint/config-conventional": "^20.0.0",
-		"@napi-rs/cli": "^2.18.4",
+		"@napi-rs/cli": "^3.11.1",
 		"@sapphire/eslint-config": "^5.0.6",
 		"@sapphire/prettier-config": "^2.0.0",
 		"@sapphire/ts-config": "^5.0.1",
@@ -103,7 +102,7 @@
 			"prettier --write"
 		],
 		".rs": [
-			"cargo +nightly fmt"
+			"cargo fmt"
 		],
 		"*.toml": [
 			"taplo format"
